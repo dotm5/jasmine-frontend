@@ -34,6 +34,7 @@ import 'package:zoomable_positioned_list/zoomable_positioned_list.dart'
 import '../configs/ignore_view_log.dart';
 import '../basic/reading_progress.dart';
 import 'components/reading_widgets.dart';
+import 'components/reader_zoom_list.dart';
 import '../configs/no_animation.dart';
 import '../configs/volume_key_control.dart';
 import 'components/images.dart';
@@ -1255,7 +1256,7 @@ class _SettingPanelState extends State<_SettingPanel> {
         ),
         _sliderTile(
           icon: Icons.zoom_in,
-          title: "放大最大倍数",
+          title: "自由滚动缩放上限",
           valueLabel: "${readerZoomMaxScale.toStringAsFixed(1)}x",
           min: 1.0,
           max: 30.0,
@@ -2032,7 +2033,7 @@ class _ListViewReaderState extends _ComicReaderState {
             ),
           );
         }
-        return zoomable.ZoomablePositionedList.builder(
+        return ReaderZoomList(
           scrollOffsetController: _scrollOffsetController,
           gestureSpeed: currentGestureSpeed(),
           dragRegionLock: currentDragRegionLock(),

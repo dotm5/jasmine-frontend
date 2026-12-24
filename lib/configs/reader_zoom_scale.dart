@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:jasmine/basic/methods.dart';
 
+// Gesture scale is relative to the fitted page, independent of ArtCNN output.
+const defaultReaderZoomMaxScale = 8.0;
 const _readerZoomMinPropertyName = "readerZoomMinScale";
 const _readerZoomMaxPropertyName = "readerZoomMaxScale";
 const _readerZoomDoubleTapPropertyName = "readerZoomDoubleTapScale";
@@ -82,7 +84,7 @@ Future<void> initReaderZoomScale() async {
   _readerZoomMaxScale = double.tryParse(
         await methods.loadProperty(_readerZoomMaxPropertyName),
       ) ??
-      2.0;
+      defaultReaderZoomMaxScale;
   _readerZoomDoubleTapScale = double.tryParse(
         await methods.loadProperty(_readerZoomDoubleTapPropertyName),
       ) ??
@@ -128,7 +130,7 @@ Widget readerZoomMaxScaleSetting() {
   return StatefulBuilder(
     builder: (BuildContext context, void Function(void Function()) setState) {
       return ListTile(
-        title: Text("放大最大倍数 : ${_readerZoomMaxScale.toStringAsFixed(1)}x"),
+        title: const Text("自由滚动缩放上限"),
         subtitle: Slider(
           value: _readerZoomMaxScale,
           min: 1.0,
@@ -156,7 +158,7 @@ Widget readerZoomDoubleTapScaleSetting() {
         title:
             Text("双击放大倍数 : ${_readerZoomDoubleTapScale.toStringAsFixed(1)}x"),
         subtitle: Slider(
-          value: _readerZoomDoubleTapScale,
+          value: _readerZoomDoubleTapScale.clamp(1.2, 5.0),
           min: 1.2,
           max: 5.0,
           divisions: 38,

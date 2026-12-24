@@ -1,7 +1,11 @@
+import 'dart:convert';
 import 'dart:ui' as ui;
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jasmine/configs/reader_zoom_scale.dart';
 import 'package:jasmine/screens/components/images.dart';
+import 'package:jasmine/screens/components/reader_zoom_list.dart';
 import 'package:jasmine/screens/components/reader_wheel.dart';
 import 'package:zoomable_positioned_list/zoomable_positioned_list.dart';
 
@@ -41,6 +45,36 @@ class _Page extends PageImageProvider {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'default pinch supports 5x, keeps double tap at 2x and honors custom limits',
+    () async {
+      const channel = MethodChannel('methods');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final props = <String, String>{};
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final request = jsonDecode(call.arguments as String);
+        expect(request['method'], 'load_property');
+        return jsonEncode({
+          'error_message': '',
+          'response_data': props[request['params']] ?? '',
+        });
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await initReaderZoomScale();
+      expect(readerZoomMaxScale, 8);
+      expect(readerZoomDoubleTapScale, 2);
+      props['readerZoomMaxScale'] = '12.5';
+      await initReaderZoomScale();
+      expect(readerZoomMaxScale, 12.5);
+      props['readerZoomMaxScale'] = '1.5';
+      await initReaderZoomScale();
+      expect(readerZoomMaxScale, 1.5);
+      expect(readerZoomDoubleTapScale, 1.5);
+    },
+  );
+
   for (final min in [1.0, 0.75]) {
     testWidgets(
       'pinch at minimum $min keeps the page mounted through 1x and 4x frame replacement',
@@ -52,10 +86,11 @@ void main() {
             home: Scaffold(
               body: ReaderPinchGuard(
                 onPinch: changes.add,
-                child: ZoomablePositionedList.builder(
+                child: ReaderZoomList(
+                  scrollOffsetController: ScrollOffsetController(),
                   itemCount: 6,
                   minScale: min,
-                  maxScale: 2,
+                  maxScale: defaultReaderZoomMaxScale,
                   enableDoubleTapZoom: false,
                   itemBuilder:
                       (_, i) => ReaderZoomItem(
@@ -85,6 +120,7 @@ void main() {
         final initialSize = tester.getSize(frame);
         var factor = 1;
         double checkFrame() {
+          expect(element.mounted, isTrue);
           expect(tester.element(frame), same(element));
           expect(tester.renderObject(frame), same(render));
           expect(tester.getSize(frame), initialSize);
@@ -150,4 +186,103 @@ void main() {
       },
     );
   }
+  for (final (axis, reversed) in [
+    (Axis.vertical, false),
+    (Axis.horizontal, false),
+    (Axis.horizontal, true),
+  ]) {
+    testWidgets('4x and 8x can reach both edges in $axis reverse=$reversed', (
+      tester,
+    ) async {
+      const key = ValueKey('first and last');
+      final scroll = ScrollOffsetController();
+      final vertical = axis == Axis.vertical;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ReaderZoomList(
+              scrollOffsetController: scroll,
+              itemCount: 1,
+              scrollDirection: axis,
+              reverse: reversed,
+              maxScale: defaultReaderZoomMaxScale,
+              doubleTapScale: 4,
+              itemBuilder:
+                  (_, i) => SizedBox(
+                    key: key,
+                    width: vertical ? 800 : 960,
+                    height: vertical ? 740 : 600,
+                  ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final page = find.byKey(key);
+      final render = tester.renderObject(page) as RenderBox;
+      double zoom() => render.getTransformTo(null).entry(0, 0);
+      Offset top() => render.localToGlobal(Offset.zero);
+      Offset end() =>
+          render.localToGlobal(render.size.bottomRight(Offset.zero));
+      Future<void> doubleTap() async {
+        await tester.tapAt(const Offset(400, 300));
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tapAt(const Offset(400, 300));
+        await tester.pumpAndSettle();
+      }
+
+      await doubleTap();
+      expect(zoom(), closeTo(4, 0.001));
+      final a = await tester.startGesture(const Offset(360, 300), pointer: 21);
+      final b = await tester.startGesture(const Offset(440, 300), pointer: 22);
+      for (final r in [50, 75, 100, 180, 255]) {
+        await a.moveTo(Offset(400.0 - r, 300));
+        await b.moveTo(Offset(400.0 + r, 300));
+        await tester.pump();
+      }
+      await a.up();
+      await b.up();
+      await tester.pumpAndSettle();
+      expect(zoom(), closeTo(8, 0.001));
+      for (final sign in [1.0, -1.0, 1.0]) {
+        await tester.dragFrom(
+          const Offset(400, 300),
+          Offset(10000 * sign, 10000 * sign),
+        );
+        await tester.pumpAndSettle();
+        final where = sign > 0 ? top() : end();
+        final goal = sign > 0 ? Offset.zero : const Offset(800, 600);
+        expect(where.dx, closeTo(goal.dx, 0.01));
+        expect(where.dy, closeTo(goal.dy, 0.01));
+        expect(
+          scroll.offset,
+          inInclusiveRange(scroll.minScrollExtent!, scroll.maxScrollExtent),
+        );
+        expect(zoom(), closeTo(8, 0.001));
+      }
+      await doubleTap();
+      expect(zoom(), closeTo(1, 0.001));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('single finger scrolling at 1x remains native', (tester) async {
+    final scroll = ScrollOffsetController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReaderZoomList(
+            scrollOffsetController: scroll,
+            itemCount: 10,
+            maxScale: defaultReaderZoomMaxScale,
+            itemBuilder: (_, i) => const SizedBox(height: 900),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.dragFrom(const Offset(200, 450), const Offset(0, -175));
+    await tester.pumpAndSettle();
+    expect(scroll.offset, greaterThan(100));
+  });
 }

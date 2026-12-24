@@ -108,7 +108,8 @@ def main():
     (output / "SHA256SUMS.txt").write_text("".join(f"{sha256(output / item)}  {item}\n" for item in files), encoding="utf-8")
     (output / "release-notes.md").write_text(
         "## Jasmine Android ARM64\n\n"
-        "Android 版本码 61。两个安装包共用签名、包名和应用数据，选择其中一个覆盖安装即可。\n\n"
+        "Android 版本码 62。两个安装包共用签名、包名和应用数据，选择其中一个覆盖安装即可。\n\n"
+        "- 自由放大滚动默认支持 8× 手势缩放，双击默认 2×，保留已设置的倍率。放大后可拖至首尾边缘。\n"
         "- 修正双指缩放跨过原始比例时页面重载的问题。保留当前画面，手势结束后继续处理增强图。\n"
         "- 适配 960 × 1280、1024 × 1360 和 1080 × 1440 页面的 4× 放大，离屏后释放大图。\n"
         "- **CPU** 通用精简版，保留五种增强算法，不附带高通运行库。\n"
