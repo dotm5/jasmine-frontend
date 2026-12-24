@@ -1,3 +1,4 @@
+import '../../configs/content_convert.dart';
 import 'package:flutter/material.dart';
 import '../../basic/entities.dart';
 import '../../configs/pager_column_number.dart';
@@ -148,7 +149,7 @@ class _ComicListState extends State<ComicList> {
                     (widget.data[index] as ComicSimple).sealed) {
                   return ListTile(
                     leading: const Icon(Icons.visibility_off_outlined),
-                    title: Text(
+                    title: CcText(
                       widget.data[index].name,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,

@@ -1,3 +1,4 @@
+import '../configs/content_convert.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../basic/commons.dart';
@@ -251,7 +252,7 @@ class _UserScreenState extends State<UserScreen>
                         title: '选择文件夹',
                         values: {
                           '全部收藏': 0,
-                          for (final folder in favData) folder.name: folder.fid,
+                          for (final folder in favData) ccConvert(folder.name): folder.fid,
                         },
                       );
                       if (value != null && mounted) {

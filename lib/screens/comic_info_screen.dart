@@ -1,3 +1,4 @@
+import '../configs/content_convert.dart';
 import 'package:flutter/material.dart';
 import '../basic/commons.dart';
 import '../basic/methods.dart';
@@ -217,7 +218,7 @@ class _ComicInfoScreenState extends State<ComicInfoScreen> with RouteAware {
                         title: Text(
                           chapter.name.isEmpty
                               ? '第 ${chapter.sort} 话'
-                              : chapter.name,
+                              : ccConvert(chapter.name),
                         ),
                         subtitle:
                             snapshot.data?.lastViewChapterId == chapter.id
@@ -377,7 +378,7 @@ class _ComicInfoScreenState extends State<ComicInfoScreen> with RouteAware {
           context,
           title: '收藏到文件夹',
           values: {
-            for (final folder in favData) folder.name: folder.fid,
+            for (final folder in favData) ccConvert(folder.name): folder.fid,
             '默认 / 不移动': 0,
           },
         );

@@ -377,7 +377,9 @@ void main() {
           if (rows.single.dlStatus == 2) fail('Synthetic download failed');
           await Future<void>.delayed(const Duration(milliseconds: 100));
         }
-        final downloaded = (await api.allDownloads()).single;
+        final downloaded = (await api.allDownloads(sort: 'download')).single;
+        expect((await api.allDownloads(sort: 'view')).single.id, downloaded.id);
+        await expectLater(api.allDownloads(sort: 'invalid'), throwsStateError);
         expect(downloaded.dlStatus, 1);
         expect(downloaded.imageCount, 1);
         expect(downloaded.dledImageCount, 1);

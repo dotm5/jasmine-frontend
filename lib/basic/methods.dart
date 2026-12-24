@@ -232,7 +232,7 @@ class Methods {
     return ViewLog.fromJson(map);
   }
 
-  Future cleanAllCache() async {
+  Future cleanAllCache() {
     return _invoke("clean_all_cache", "params");
   }
 
@@ -373,9 +373,9 @@ class Methods {
         .cast<SearchHistory>();
   }
 
-  /// 下载列表
-  Future<List<DownloadAlbum>> allDownloads() async {
-    return List.of(jsonDecode(await _invoke("all_downloads", "")))
+  /// 下载列表。sort 为 download 或 view，空字符串按阅读时间。
+  Future<List<DownloadAlbum>> allDownloads({String sort = ""}) async {
+    return List.of(jsonDecode(await _invoke("all_downloads", sort)))
         .map((e) => DownloadAlbum.fromJson(e))
         .toList()
         .cast<DownloadAlbum>();
@@ -430,6 +430,36 @@ class Methods {
       return await _channel.invokeMethod("androidGetVersion", {});
     }
     return 0;
+  }
+
+  bool get _supportDownloadNotification {
+    final os = Platform.operatingSystem;
+    return os == 'android' || os == 'ohos';
+  }
+
+  Future<bool> showDownloadNotification({
+    required String title,
+    required String text,
+    required int progress,
+    required int max,
+  }) async {
+    if (!_supportDownloadNotification) {
+      return false;
+    }
+    final result = await _channel.invokeMethod("showDownloadNotification", {
+      "title": title,
+      "text": text,
+      "progress": progress,
+      "max": max,
+    });
+    return result == true;
+  }
+
+  Future<void> cancelDownloadNotification() async {
+    if (!_supportDownloadNotification) {
+      return;
+    }
+    await _channel.invokeMethod("cancelDownloadNotification", {});
   }
 
   Future export_jm_jpegs(List<int> idList, String path, bool deleteExported) {

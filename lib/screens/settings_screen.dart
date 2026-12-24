@@ -1,3 +1,11 @@
+import '../configs/comment_seal.dart';
+import '../configs/content_convert.dart';
+import '../configs/reader_side_inset.dart';
+import '../configs/reader_wheel.dart';
+import '../configs/image_upscale.dart';
+import '../configs/download_ongoing_notification.dart';
+import '../configs/hide_announcement.dart';
+import 'favorites_export_screen.dart';
 import 'package:jasmine/screens/components/expressive_page_transitions.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -257,6 +265,13 @@ class _SettingsState extends State<SettingsScreen> {
               createFavoriteFolderItemTile(context),
               renameFavoriteFolderItemTile(context),
               deleteFavoriteFolderItemTile(context),
+              ListTile(
+                title: const Text('导出收藏夹到表格文件'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  AppPageRoute(builder: (_) => const FavoritesExportScreen()),
+                ),
+              ),
               const Divider(),
               ListTile(
                 title: const Text('退出登录'),
@@ -282,6 +297,12 @@ class _SettingsState extends State<SettingsScreen> {
               readerZoomMaxScaleSetting(),
               readerZoomDoubleTapScaleSetting(),
               twoGalleryDirectionSetting(context),
+              const ReaderSideInsetSettings(),
+              const ReaderWheelSettings(),
+              if (supportsImageUpscale)
+                StatefulBuilder(builder: (context, refresh) => Column(
+                  children: imageUpscaleTiles(context, refresh, reader: false),
+                )),
             ]),
             _section('外观与显示', '色彩主题、界面材质、字号与屏幕方向', Icons.palette_outlined, [
               themeSetting(context),
@@ -292,10 +313,12 @@ class _SettingsState extends State<SettingsScreen> {
               androidDisplayModeSetting(),
               categoriesSortSetting(context),
               displayJmcodeSetting(),
+              if (supportsContentConversion) contentConvertSetting(),
             ]),
             _section('下载与导出', '保存位置、文件命名与导出', Icons.download_outlined, [
               exportRenameSetting(),
               downloadAndExportToSetting(),
+              downloadOngoingNotificationSetting(),
               ListTile(
                 onTap:
                     () => Navigator.of(context).push(
@@ -323,6 +346,7 @@ class _SettingsState extends State<SettingsScreen> {
               disableRecommendContentSetting(),
               comicSealCategorySetting(),
               comicSealTitleWordsSetting(),
+              commentSealWordsSetting(),
               searchTitleWordsSetting(),
             ]),
             _section('启动与其他', '启动图、更新提醒与快捷操作', Icons.tune_outlined, [
@@ -333,6 +357,7 @@ class _SettingsState extends State<SettingsScreen> {
               if (localFeaturesEnabled) ...[
                 autoUpdateCheckSetting(),
                 ignoreUpgradePopSetting(),
+                hideAnnouncementSetting(),
               ],
               usingRightClickPopSetting(),
               escToPopSetting(),

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:jasmine/basic/commons.dart';
 import 'package:jasmine/basic/methods.dart';
 import 'package:jasmine/configs/download_thread_count.dart';
-import 'package:jasmine/screens/components/content_builder.dart';
 import 'package:jasmine/screens/components/content_loading.dart';
 import 'package:jasmine/screens/download_import_screen.dart';
 
@@ -20,7 +19,12 @@ class DownloadsScreen extends StatefulWidget {
 }
 
 class _DownloadsScreenState extends State<DownloadsScreen> {
+  static const _sortProperty = "download_list_sort";
+  static const _sortDownload = "download";
+  static const _sortView = "view";
+
   bool _loading = true;
+  String _sort = _sortView;
   List<DownloadAlbum> _downloads = [];
 
   _load() async {
@@ -28,7 +32,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       _loading = true;
     });
     try {
-      _downloads = await methods.allDownloads();
+      _downloads = await methods.allDownloads(sort: _sort);
     } catch (_e) {
       // 极端情况才发生, 忽略
     } finally {
@@ -40,8 +44,63 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
 
   @override
   void initState() {
-    _load();
+    _prepare();
     super.initState();
+  }
+
+  Future<void> _prepare() async {
+    try {
+      final saved = await methods.loadProperty(_sortProperty);
+      if (saved == _sortDownload || saved == _sortView) {
+        _sort = saved;
+      }
+    } catch (_) {}
+    await _load();
+  }
+
+  Future<void> _chooseSort() async {
+    final choose = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return SimpleDialog(
+          title: const Text("排序"),
+          children: [
+            _sortOption(dialogContext, "下载时间", _sortDownload),
+            _sortOption(dialogContext, "阅读时间", _sortView),
+          ],
+        );
+      },
+    );
+    if (!mounted || choose == null || choose == _sort) {
+      return;
+    }
+    _sort = choose;
+    await methods.saveProperty(_sortProperty, choose);
+    _load();
+  }
+
+  Widget _sortOption(BuildContext dialogContext, String label, String value) {
+    final selected = _sort == value;
+    return SimpleDialogOption(
+      onPressed: () {
+        Navigator.of(dialogContext).pop(value);
+      },
+      child: Row(
+        children: [
+          SizedBox(
+            width: 28,
+            child: selected
+                ? Icon(
+                    Icons.check,
+                    size: 18,
+                    color: Theme.of(dialogContext).colorScheme.primary,
+                  )
+                : null,
+          ),
+          Text(label),
+        ],
+      ),
+    );
   }
 
   @override
@@ -54,6 +113,10 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       appBar: AppBar(
         title: const Text("下载管理"),
         actions: [
+          IconButton(
+            onPressed: _chooseSort,
+            icon: const Icon(Icons.sort),
+          ),
           threadCountButton(),
           exportButton(),
           importButton(),

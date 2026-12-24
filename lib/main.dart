@@ -75,7 +75,10 @@ class _JennyState extends State<Jenny> with WidgetsBindingObserver {
       themeAnimationCurve: Curves.easeInOutCubicEmphasized,
       navigatorObservers: [routeObserver],
       builder: (BuildContext context, Widget? child) {
-        Widget built = child ?? Container();
+        Widget built = AnnotatedRegion<SystemUiOverlayStyle>(
+          value: statusBarOverlayFor(Theme.of(context).brightness),
+          child: child ?? const SizedBox.shrink(),
+        );
         if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
           built = Focus(
             autofocus: true,

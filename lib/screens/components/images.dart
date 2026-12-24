@@ -247,8 +247,12 @@ class JMPageImage extends StatefulWidget {
   State<StatefulWidget> createState() => _JMPageImageState();
 }
 
+// Coalesce only in-flight requests. The backend owns cache eviction, so
+// retaining completed paths here would keep stale files and failures forever.
+final Map<String, Future<String>> _pageImageFetches = {};
+
 class _JMPageImageState extends State<JMPageImage> {
-  Future<String>? _future;
+  late Future<String> _future;
   Key _futureKey = UniqueKey();
 
   @override
@@ -257,52 +261,49 @@ class _JMPageImageState extends State<JMPageImage> {
     _future = _init();
   }
 
-  Future<String> _init() async {
-    final _path = await methods.jmPageImage(widget.id, widget.imageName);
-    if (widget.onTrueSize != null) {
-      ImageSize size = await methods.imageSize(_path);
-      widget.onTrueSize!(Size(size.w.toDouble(), size.h.toDouble()));
+  @override
+  void didUpdateWidget(covariant JMPageImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.id != widget.id || oldWidget.imageName != widget.imageName) {
+      _futureKey = UniqueKey();
+      _future = _init();
     }
-    return _path;
+  }
+
+  Future<String> _init() async {
+    final id = widget.id;
+    final name = widget.imageName;
+    final key = '$id\n$name';
+    final generation = _futureKey;
+    final path = await _pageImageFetches.putIfAbsent(key, () async {
+      try {
+        return await methods.jmPageImage(id, name);
+      } finally {
+        _pageImageFetches.remove(key);
+      }
+    });
+    if (mounted && generation == _futureKey && widget.onTrueSize != null) {
+      final size = await methods.imageSize(path);
+      if (mounted && generation == _futureKey) {
+        widget.onTrueSize?.call(Size(size.w.toDouble(), size.h.toDouble()));
+      }
+    }
+    return path;
   }
 
   void _reload() {
-    if (mounted) {
-      // 先清除旧的 Future，然后创建新的
-      setState(() {
-        _future = null;
-        _futureKey = UniqueKey();
-      });
-      // 在下一帧创建新的 Future，确保 FutureBuilder 完全重建
-      Future.microtask(() {
-        if (mounted) {
-          setState(() {
-            _future = _init();
-          });
-        }
-      });
-    }
+    if (!mounted) return;
+    setState(() {
+      _futureKey = UniqueKey();
+      _future = _init();
+    });
   }
 
   @override
-  Widget build(BuildContext context) {
-    // 如果 future 为 null，显示加载状态
-    if (_future == null) {
-      return buildLoading(
-        context,
-        widget.width,
-        widget.height,
-      );
-    }
-    return pathFutureImage(
-      context,
-      _future!,
-      widget.width,
-      widget.height,
-      key: _futureKey,
-      onReload: _reload,
-    );
-  }
+  Widget build(BuildContext context) => pathFutureImage(
+    context, _future, widget.width, widget.height,
+    key: _futureKey, onReload: _reload,
+  );
 }
 
 Widget pathFutureImage(
@@ -336,6 +337,7 @@ Widget pathFutureImage(
             width,
             height,
             fit: fit,
+            onReload: onReload,
             longPressMenuItems: longPressMenuItems,
           );
         }
@@ -479,7 +481,8 @@ Widget buildLoading(BuildContext context, double? width, double? height,
 
 Widget buildFile(
     BuildContext context, String file, double? width, double? height,
-    {BoxFit fit = BoxFit.cover, List<LongPressMenuItem>? longPressMenuItems}) {
+    {BoxFit fit = BoxFit.cover, List<LongPressMenuItem>? longPressMenuItems,
+    VoidCallback? onReload}) {
   var image = Image(
     image: FileImage(File(file)),
     width: width,
@@ -487,7 +490,7 @@ Widget buildFile(
     errorBuilder: (a, b, c) {
       debugPrient("$b");
       debugPrient("$c");
-      return buildError(context, width, height);
+      return buildError(context, width, height, onReload: onReload);
     },
     fit: fit,
   );

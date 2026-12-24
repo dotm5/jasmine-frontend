@@ -1,3 +1,4 @@
+import '../../configs/content_convert.dart';
 import 'package:jasmine/screens/components/expressive_page_transitions.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -79,7 +80,7 @@ class ComicInfoCard extends StatelessWidget {
                                         },
                                 )
                                 : TextSpan(
-                                  text: comic.name,
+                                  text: ccConvert(comic.name),
                                   style: titleStyle,
                                   children: [],
                                   recognizer:
@@ -114,7 +115,7 @@ class ComicInfoCard extends StatelessWidget {
                         ),
                       ),
                     ]
-                    : [Text(comic.name, style: titleStyle)],
+                    : [CcText(comic.name, style: titleStyle)],
                 Container(height: 4),
                 link
                     ? GestureDetector(
@@ -132,9 +133,9 @@ class ComicInfoCard extends StatelessWidget {
                       onLongPress: () {
                         confirmCopy(context, comic.author);
                       },
-                      child: Text(comic.author, style: authorStyle),
+                      child: CcText(comic.author, style: authorStyle),
                     )
-                    : Text(comic.author, style: authorStyle),
+                    : CcText(comic.author, style: authorStyle),
                 Container(height: 4),
                 _buildCategoryRow(),
                 if (actions.isNotEmpty) ...[
@@ -211,11 +212,11 @@ class ComicInfoCard extends StatelessWidget {
       // start = match.end;
       // =======
       if (match.start > start) {
-        result.add(TextSpan(text: name.substring(start, match.start + 1)));
+        result.add(TextSpan(text: ccConvert(name.substring(start, match.start + 1))));
       }
       result.add(
         TextSpan(
-          text: name.substring(match.start + 1, match.end - 1),
+          text: ccConvert(name.substring(match.start + 1, match.end - 1)),
           style: TextStyle(
             // 30%蓝色 叠加本该有的颜色
             color: Color.alphaBlend(
@@ -242,12 +243,12 @@ class ComicInfoCard extends StatelessWidget {
         ),
       );
       if (match.start > start) {
-        result.add(TextSpan(text: name.substring(match.end - 1, match.end)));
+        result.add(TextSpan(text: ccConvert(name.substring(match.end - 1, match.end))));
       }
       start = match.end;
     }
     if (start < name.length) {
-      result.add(TextSpan(text: name.substring(start)));
+      result.add(TextSpan(text: ccConvert(name.substring(start))));
     }
     return result;
   }

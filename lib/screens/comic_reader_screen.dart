@@ -10,17 +10,22 @@ import 'package:flutter/services.dart';
 import 'package:jasmine/basic/commons.dart';
 import 'package:jasmine/basic/log.dart';
 import 'package:jasmine/basic/methods.dart';
+import 'package:jasmine/configs/content_convert.dart';
+import 'package:jasmine/configs/image_upscale.dart';
 import 'package:jasmine/configs/reader_controller_type.dart';
 import 'package:jasmine/configs/drag_region_lock.dart';
 import 'package:jasmine/configs/gesture_speed.dart';
 import 'package:jasmine/configs/reader_direction.dart';
 import 'package:jasmine/configs/reader_slider_position.dart';
 import 'package:jasmine/configs/reader_type.dart';
+import 'package:jasmine/configs/reader_side_inset.dart';
+import 'package:jasmine/configs/reader_wheel.dart';
 import 'package:jasmine/configs/reader_zoom_scale.dart';
 import 'package:jasmine/configs/two_page_direction.dart';
 import 'package:jasmine/screens/components/content_error.dart';
 import 'package:jasmine/screens/components/content_loading.dart';
 import 'package:modal_bottom_sheet/modal_bottom_sheet.dart';
+import 'package:photo_view/photo_view.dart';
 import 'package:photo_view/photo_view_gallery.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:zoomable_positioned_list/zoomable_positioned_list.dart'
@@ -32,6 +37,7 @@ import 'components/reading_widgets.dart';
 import '../configs/no_animation.dart';
 import '../configs/volume_key_control.dart';
 import 'components/images.dart';
+import 'components/reader_wheel.dart';
 import 'components/right_click_pop.dart';
 import 'components/expressive_page_transitions.dart';
 
@@ -385,7 +391,12 @@ abstract class _ComicReaderState extends State<_ComicReader> {
         debugPrient('Remember reading chapter: $error');
       }),
     );
+    readerSideInsetListenable.addListener(_onSideInsetChanged);
     super.initState();
+  }
+
+  void _onSideInsetChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -398,6 +409,7 @@ abstract class _ComicReaderState extends State<_ComicReader> {
 
   @override
   void dispose() {
+    readerSideInsetListenable.removeListener(_onSideInsetChanged);
     _readerControllerEvent.unsubscribe(_onPageControl);
     if (_volumeListening) {
       delVolumeListen();
@@ -431,6 +443,7 @@ abstract class _ComicReaderState extends State<_ComicReader> {
 
   @override
   Widget build(BuildContext context) {
+    noteUpscaleView(context);
     switch (currentReaderControllerType) {
       // 按钮
       case ReaderControllerType.controller:
@@ -742,7 +755,7 @@ abstract class _ComicReaderState extends State<_ComicReader> {
             systemOverlayStyle: SystemUiOverlayStyle.light.copyWith(
               statusBarColor: Colors.transparent,
             ),
-            title: Text(
+            title: CcText(
               widget.chapter.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -879,22 +892,25 @@ abstract class _ComicReaderState extends State<_ComicReader> {
 
   //
   _onMoreSetting() async {
+    final openedDirection = currentReaderDirection;
+    final openedType = currentReaderType;
     await showMaterialModalBottomSheet(
       context: context,
       backgroundColor: const Color(0xAA000000),
       builder: (context) {
         return SizedBox(
-          height: MediaQuery.of(context).size.height / 2,
+          height: MediaQuery.of(context).size.height * .45,
           child: _SettingPanel(),
         );
       },
     );
-    if (widget.readerDirection != currentReaderDirection ||
-        widget.readerType != currentReaderType) {
+    if (!mounted) return;
+    if (openedDirection != currentReaderDirection ||
+        openedType != currentReaderType) {
       widget.reload(_current, _fullScreen);
-    } else {
-      setState(() {});
+      return;
     }
+    setState(() {});
   }
 
   //
@@ -944,6 +960,63 @@ abstract class _ComicReaderState extends State<_ComicReader> {
       return;
     }
     widget.onChangeEp(nextId, _fullScreen);
+  }
+
+  double _wheelViewport() {
+    final size = MediaQuery.sizeOf(context);
+    if (widget.readerDirection == ReaderDirection.topToBottom) {
+      return size.height;
+    }
+    return size.width;
+  }
+
+  ReaderWheel _newListWheel({
+    required zoomable.ItemScrollController itemScrollController,
+    required zoomable.ScrollOffsetController scrollOffsetController,
+    required int lastIndex,
+  }) {
+    return ReaderWheel(
+      turnPage: (direction) {
+        if (!itemScrollController.isAttached) return Future.value();
+        final index = (_current + direction).clamp(0, lastIndex);
+        if (index == _current) return Future.value();
+        if (readerWheelNoAnimation()) {
+          itemScrollController.jumpTo(index: index);
+          return Future.value();
+        }
+        return itemScrollController.scrollTo(
+          index: index,
+          duration: const Duration(milliseconds: 400),
+        );
+      },
+      readOffset: () => scrollOffsetController.pixels,
+      jumpOffset: scrollOffsetController.jumpTo,
+      viewport: _wheelViewport,
+      limits: () {
+        if (!scrollOffsetController.hasClients) return null;
+        final min = scrollOffsetController.minScrollExtent;
+        if (min == null) return null;
+        return ReaderWheelRange(min, scrollOffsetController.maxScrollExtent);
+      },
+      pageMode: () => readerWheelMode == ReaderWheelMode.page,
+      eventsPerPage: () => readerWheelEventsPerPage,
+      stepFraction: () => readerWheelStepFraction,
+      noAnimation: readerWheelNoAnimation,
+    );
+  }
+
+  ReaderWheel _newPageWheel(Future<void> Function(int direction) turnPage) {
+    return ReaderWheel(
+      turnPage: turnPage,
+      readOffset: () => null,
+      jumpOffset: (_) {},
+      viewport: () => 0,
+      limits: () => null,
+      pageMode: () => true,
+      eventsPerPage: () => readerWheelEventsPerPage,
+      stepFraction: () => readerWheelStepFraction,
+      noAnimation: readerWheelNoAnimation,
+    );
   }
 }
 
@@ -1009,77 +1082,298 @@ class _SettingPanel extends StatefulWidget {
 class _SettingPanelState extends State<_SettingPanel> {
   @override
   Widget build(BuildContext context) {
+    final insetMax =
+        readerSideInsetMode == ReaderSideInsetMode.percent ? 30.0 : 160.0;
+    final insetDivisions =
+        readerSideInsetMode == ReaderSideInsetMode.percent ? 30 : 160;
     return ListView(
+      padding: const EdgeInsets.all(15),
       children: [
-        Row(
-          children: [
-            _bottomIcon(
-              icon: Icons.crop_sharp,
-              title: readerDirectionName(currentReaderDirection, context),
-              onPressed: () async {
-                await chooseReaderDirection(context);
-                setState(() {});
-              },
-            ),
-            _bottomIcon(
-              icon: Icons.view_day_outlined,
-              title: readerTypeName(currentReaderType, context),
-              onPressed: () async {
-                await chooseReaderType(context);
-                setState(() {});
-              },
-            ),
-            _bottomIcon(
-              icon: Icons.control_camera_outlined,
-              title: currentReaderControllerTypeName(),
-              onPressed: () async {
-                await chooseReaderControllerType(context);
-                setState(() {});
-              },
-            ),
-            _bottomIcon(
-              icon: Icons.straighten_sharp,
-              title: currentReaderSliderPositionName,
-              onPressed: () async {
-                await chooseReaderSliderPosition(context);
-                setState(() {});
-              },
-            ),
-          ],
+        _chooseTile(
+          icon: Icons.crop_sharp,
+          title: "阅读方向",
+          value: readerDirectionName(currentReaderDirection, context),
+          onTap: () async {
+            await chooseReaderDirection(context);
+            setState(() {});
+          },
+        ),
+        _chooseTile(
+          icon: Icons.view_day_outlined,
+          title: "阅读模式",
+          value: readerTypeName(currentReaderType, context),
+          onTap: () async {
+            await chooseReaderType(context);
+            setState(() {});
+          },
+        ),
+        _chooseTile(
+          icon: Icons.control_camera_outlined,
+          title: "控制器",
+          value: currentReaderControllerTypeName(),
+          onTap: () async {
+            await chooseReaderControllerType(context);
+            setState(() {});
+          },
+        ),
+        ...imageUpscaleTiles(context, setState, reader: true),
+        _chooseTile(
+          icon: Icons.straighten_sharp,
+          title: "进度条位置",
+          value: currentReaderSliderPositionName,
+          onTap: () async {
+            await chooseReaderSliderPosition(context);
+            setState(() {});
+          },
+        ),
+        if (currentReaderType == ReaderType.twoPageGallery)
+          _chooseTile(
+            icon: Icons.chrome_reader_mode,
+            title: "双页阅读器方向",
+            value: twoPageDirectionName(currentTwoPageDirection, context),
+            onTap: () async {
+              await chooseTwoPageDirection(context);
+              setState(() {});
+            },
+          ),
+        const Divider(color: Colors.white24),
+        _chooseTile(
+          icon: Icons.mouse,
+          title: "滚轮翻页方式",
+          value: readerWheelModeName(),
+          onTap: () async {
+            await chooseReaderWheelMode(context);
+            setState(() {});
+          },
+        ),
+        _sliderTile(
+          icon: Icons.unfold_more,
+          title: "滚轮翻一页所需次数",
+          valueLabel: "$readerWheelEventsPerPage",
+          min: 1,
+          max: 4,
+          divisions: 3,
+          value: readerWheelEventsPerPage.toDouble(),
+          onChanged: (v) async {
+            await setReaderWheelEventsPerPage(v.round());
+            setState(() {});
+          },
+        ),
+        _sliderTile(
+          icon: Icons.swap_vert,
+          title: "滚轮每次滚动距离",
+          valueLabel: "$readerWheelStepPercent%",
+          min: 10,
+          max: 100,
+          divisions: 90,
+          value: readerWheelStepPercent.toDouble(),
+          onChanged: (v) async {
+            await setReaderWheelStepPercent(v.round());
+            setState(() {});
+          },
+        ),
+        _switchTile(
+          icon: Icons.animation,
+          title: "取消滚轮翻页动画",
+          value: readerWheelNoAnimation(),
+          onChanged: (v) async {
+            await setReaderWheelNoAnimation(v);
+            setState(() {});
+          },
+        ),
+        const Divider(color: Colors.white24),
+        _chooseTile(
+          icon: Icons.space_bar,
+          title: "两侧留白方式",
+          value: readerSideInsetModeName(),
+          onTap: () async {
+            await chooseReaderSideInsetMode(context);
+            setState(() {});
+          },
+        ),
+        _sliderTile(
+          icon: Icons.stay_current_portrait,
+          title: "竖屏留白",
+          valueLabel: readerSideInsetValueLabel(readerSideInsetPortrait),
+          min: 0,
+          max: insetMax,
+          divisions: insetDivisions,
+          value: readerSideInsetPortrait.clamp(0, insetMax).toDouble(),
+          onChanged: (v) async {
+            await setReaderSideInsetPortrait(v.roundToDouble());
+            setState(() {});
+          },
+        ),
+        _sliderTile(
+          icon: Icons.stay_current_landscape,
+          title: "横屏留白",
+          valueLabel: readerSideInsetValueLabel(readerSideInsetLandscape),
+          min: 0,
+          max: insetMax,
+          divisions: insetDivisions,
+          value: readerSideInsetLandscape.clamp(0, insetMax).toDouble(),
+          onChanged: (v) async {
+            await setReaderSideInsetLandscape(v.roundToDouble());
+            setState(() {});
+          },
+        ),
+        _sliderTile(
+          icon: Icons.zoom_out_map,
+          title: "缩小最小倍数",
+          valueLabel: "${readerZoomMinScale.toStringAsFixed(1)}x",
+          min: 0.2,
+          max: 1.0,
+          divisions: 8,
+          value: readerZoomMinScale.clamp(0.2, 1.0).toDouble(),
+          onChanged: (v) async {
+            await setReaderZoomMinScale(v);
+            setState(() {});
+          },
+        ),
+        _sliderTile(
+          icon: Icons.zoom_in,
+          title: "放大最大倍数",
+          valueLabel: "${readerZoomMaxScale.toStringAsFixed(1)}x",
+          min: 1.0,
+          max: 30.0,
+          divisions: 58,
+          value: readerZoomMaxScale.clamp(1.0, 30.0).toDouble(),
+          onChanged: (v) async {
+            await setReaderZoomMaxScale(v);
+            setState(() {});
+          },
+        ),
+        _sliderTile(
+          icon: Icons.touch_app,
+          title: "双击放大倍数",
+          valueLabel: "${readerZoomDoubleTapScale.toStringAsFixed(1)}x",
+          min: 1.2,
+          max: 5.0,
+          divisions: 38,
+          value: readerZoomDoubleTapScale.clamp(1.2, 5.0).toDouble(),
+          onChanged: (v) async {
+            await setReaderZoomDoubleTapScale(v);
+            setState(() {});
+          },
+        ),
+        _switchTile(
+          icon: Icons.border_inner,
+          title: "拖拽区域锁定",
+          value: currentDragRegionLock(),
+          onChanged: (v) async {
+            await setDragRegionLock(v);
+            setState(() {});
+          },
+        ),
+        _sliderTile(
+          icon: Icons.speed,
+          title: "手势速度",
+          valueLabel: "${currentGestureSpeed().toStringAsFixed(1)}x",
+          min: 0.2,
+          max: 3.0,
+          divisions: 28,
+          value: currentGestureSpeed().clamp(0.2, 3.0).toDouble(),
+          onChanged: (v) async {
+            await setGestureSpeed(v);
+            setState(() {});
+          },
+        ),
+        const Divider(color: Colors.white24),
+        _switchTile(
+          icon: Icons.access_time_filled_outlined,
+          title: "取消键盘或音量翻页动画",
+          value: currentNoAnimation(),
+          onChanged: (v) async {
+            await setNoAnimation(v);
+            setState(() {});
+          },
         ),
       ],
     );
   }
 
-  Widget _bottomIcon({
+  Widget _chooseTile({
     required IconData icon,
     required String title,
-    required void Function() onPressed,
+    required String value,
+    required FutureOr<void> Function() onTap,
   }) {
-    return Expanded(
-      child: Center(
-        child: Column(
-          children: [
-            IconButton(
-              iconSize: 55,
-              icon: Column(
-                children: [
-                  Container(height: 3),
-                  Icon(icon, size: 25, color: Colors.white),
-                  Container(height: 3),
-                  Text(
-                    title,
-                    style: const TextStyle(color: Colors.white, fontSize: 10),
-                    maxLines: 1,
-                    textAlign: TextAlign.center,
-                  ),
-                  Container(height: 3),
-                ],
-              ),
-              onPressed: onPressed,
+    return ListTile(
+      leading: Icon(icon, color: Colors.white),
+      title: Text(title, style: const TextStyle(color: Colors.white)),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 100),
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white70),
             ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 4),
+          const Icon(Icons.chevron_right, color: Colors.white70),
+        ],
+      ),
+      onTap: () async => await onTap(),
+    );
+  }
+
+  Widget _switchTile({
+    required IconData icon,
+    required String title,
+    required bool value,
+    required FutureOr<void> Function(bool) onChanged,
+  }) {
+    return ListTile(
+      leading: Icon(icon, color: Colors.white),
+      title: Text(title, style: const TextStyle(color: Colors.white)),
+      trailing: Switch(
+        value: value,
+        onChanged: (v) async => await onChanged(v),
+        activeColor: Theme.of(context).colorScheme.secondary,
+      ),
+    );
+  }
+
+  Widget _sliderTile({
+    required IconData icon,
+    required String title,
+    required String valueLabel,
+    required double min,
+    required double max,
+    required int divisions,
+    required double value,
+    required FutureOr<void> Function(double) onChanged,
+  }) {
+    return ListTile(
+      leading: Icon(icon, color: Colors.white),
+      title: Text(title, style: const TextStyle(color: Colors.white)),
+      subtitle: Row(
+        children: [
+          Expanded(
+            child: Slider(
+              min: min,
+              max: max,
+              divisions: divisions,
+              value: value,
+              onChanged: (v) async => await onChanged(v),
+            ),
+          ),
+          SizedBox(
+            width: 72,
+            child: Text(
+              valueLabel,
+              style: const TextStyle(color: Colors.white70, fontSize: 13),
+              textAlign: TextAlign.end,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1090,6 +1384,8 @@ class _ComicReaderWebToonState extends _ComicReaderState {
   late final List<Size?> _trueSizes = [];
   late final zoomable.ItemScrollController _itemScrollController;
   late final zoomable.ItemPositionsListener _itemPositionsListener;
+  late final zoomable.ScrollOffsetController _scrollOffsetController;
+  late final ReaderWheel _wheel;
 
   @override
   void initState() {
@@ -1097,13 +1393,20 @@ class _ComicReaderWebToonState extends _ComicReaderState {
       _trueSizes.add(null);
     }
     _itemScrollController = zoomable.ItemScrollController();
+    _scrollOffsetController = zoomable.ScrollOffsetController();
     _itemPositionsListener = zoomable.ItemPositionsListener.create();
     _itemPositionsListener.itemPositions.addListener(_onListCurrentChange);
+    _wheel = _newListWheel(
+      itemScrollController: _itemScrollController,
+      scrollOffsetController: _scrollOffsetController,
+      lastIndex: widget.chapter.images.length - 1,
+    );
     super.initState();
   }
 
   @override
   void dispose() {
+    _wheel.dispose();
     _itemPositionsListener.itemPositions.removeListener(_onListCurrentChange);
     super.dispose();
   }
@@ -1161,9 +1464,13 @@ class _ComicReaderWebToonState extends _ComicReaderState {
           late Size renderSize;
           if (_trueSizes[index] != null) {
             if (widget.readerDirection == ReaderDirection.topToBottom) {
+              final contentWidth = readerSideFrame(
+                verticalReader: true,
+                viewport: Size(constraints.maxWidth, constraints.maxHeight),
+              ).fit(constraints.maxWidth);
               renderSize = Size(
-                constraints.maxWidth,
-                constraints.maxWidth *
+                contentWidth,
+                contentWidth *
                     _trueSizes[index]!.height /
                     _trueSizes[index]!.width,
               );
@@ -1173,6 +1480,10 @@ class _ComicReaderWebToonState extends _ComicReaderState {
                   super._appBarHeight() -
                   super._bottomBarHeight() -
                   MediaQuery.of(context).padding.bottom;
+              maxHeight = readerSideFrame(
+                verticalReader: false,
+                viewport: Size(constraints.maxWidth, constraints.maxHeight),
+              ).fit(maxHeight);
               renderSize = Size(
                 maxHeight *
                     _trueSizes[index]!.width /
@@ -1182,27 +1493,38 @@ class _ComicReaderWebToonState extends _ComicReaderState {
             }
           } else {
             if (widget.readerDirection == ReaderDirection.topToBottom) {
-              renderSize = Size(constraints.maxWidth, constraints.maxWidth / 2);
+              final contentWidth = readerSideFrame(
+                verticalReader: true,
+                viewport: Size(constraints.maxWidth, constraints.maxHeight),
+              ).fit(constraints.maxWidth);
+              renderSize = Size(contentWidth, contentWidth / 2);
             } else {
               // ReaderDirection.LEFT_TO_RIGHT
               // ReaderDirection.RIGHT_TO_LEFT
-              renderSize = Size(
+              renderSize =
+                  Size(
                 constraints.maxWidth / 2,
-                constraints.maxHeight,
+                readerSideFrame(
+                  verticalReader: false,
+                  viewport: Size(constraints.maxWidth, constraints.maxHeight),
+                ).fit(constraints.maxHeight),
               );
             }
           }
           var currentIndex = index;
           onTrueSize(Size size) {
+            if (_trueSizes[currentIndex] == size) return;
             setState(() {
               _trueSizes[currentIndex] = size;
             });
           }
 
+          final imageName = widget.chapter.images[index];
           _images.add(
             JMPageImage(
               widget.chapter.id,
-              widget.chapter.images[index],
+              imageName,
+              key: ValueKey('${widget.chapter.id}\n$imageName'),
               width: renderSize.width,
               height: renderSize.height,
               onTrueSize: onTrueSize,
@@ -1211,6 +1533,8 @@ class _ComicReaderWebToonState extends _ComicReaderState {
         }
         return zoomable.ZoomablePositionedList.builder(
           enableZoom: false,
+          onPointerScroll: _wheel.onScroll,
+          scrollOffsetController: _scrollOffsetController,
           initialScrollIndex: widget.startIndex,
           scrollDirection:
               widget.readerDirection == ReaderDirection.topToBottom
@@ -1234,7 +1558,11 @@ class _ComicReaderWebToonState extends _ComicReaderState {
             if (widget.chapter.images.length == index) {
               return _buildNextEp();
             }
-            return _images[index];
+            return readerSideFrame(
+              verticalReader:
+                  widget.readerDirection == ReaderDirection.topToBottom,
+              viewport: Size(constraints.maxWidth, constraints.maxHeight),
+            ).place(_images[index]);
           },
         );
       },
@@ -1269,12 +1597,40 @@ class _ComicReaderWebToonState extends _ComicReaderState {
 class _ComicReaderGalleryState extends _ComicReaderState {
   late PageController _pageController;
   final Map<int, int> _reloadKeys = {}; // 跟踪每个页面的重新加载次数
+  late final ReaderWheel _wheel;
+  PhotoViewScaleState _wheelScale = PhotoViewScaleState.initial;
+
+  bool get _wheelPageEnabled =>
+      _wheelScale == PhotoViewScaleState.initial ||
+      _wheelScale == PhotoViewScaleState.zoomedOut;
 
   @override
   void initState() {
     _pageController = PageController(initialPage: widget.startIndex);
+    _wheel = _newPageWheel(_wheelTurn);
     super.initState();
     _preloadJump(widget.startIndex, init: true);
+  }
+
+  Future<void> _wheelTurn(int direction) {
+    if (!_pageController.hasClients) return Future.value();
+    final current = _pageController.page?.round() ?? _current;
+    final last = widget.chapter.images.length - 1;
+    if (last < 0) return Future.value();
+    final index = (current + direction).clamp(0, last);
+    if (index == current) return Future.value();
+    if (readerWheelNoAnimation()) {
+      _pageController.jumpToPage(index);
+      _preloadJump(index);
+      return Future.value();
+    }
+    return _pageController
+        .animateToPage(
+          index,
+          duration: const Duration(milliseconds: 400),
+          curve: Curves.ease,
+        )
+        .then((_) => _preloadJump(index));
   }
 
   void _reloadImage(int index) async {
@@ -1318,6 +1674,7 @@ class _ComicReaderGalleryState extends _ComicReaderState {
           ),
       pageController: _pageController,
       onPageChanged: _onGalleryPageChange,
+      scaleStateChangedCallback: (state) => _wheelScale = state,
       itemCount: widget.chapter.images.length,
       allowImplicitScrolling: true,
       builder: (BuildContext context, int index) {
@@ -1330,14 +1687,24 @@ class _ComicReaderGalleryState extends _ComicReaderState {
         return PhotoViewGalleryPageOptions.customChild(
           disableGestures:
               currentReaderControllerType == ReaderControllerType.touchDouble ||
-              currentReaderControllerType ==
-                  ReaderControllerType.touchDoubleOnceNext,
-          child: LayoutBuilder(
+                  currentReaderControllerType ==
+                      ReaderControllerType.touchDoubleOnceNext,
+          child: readerMouseWheel(
+            enabled: () => _wheelPageEnabled,
+            onScroll: _wheel.onScroll,
+            child: LayoutBuilder(
             key: ValueKey(
               'page_${widget.chapter.id}_${widget.chapter.images[index]}_$reloadKey',
             ),
             builder: (BuildContext context, BoxConstraints constraints) {
-              return Image(
+              return Padding(
+                padding: readerSidePaddingOf(
+                  context,
+                  constraints,
+                  verticalReader: widget.readerDirection ==
+                      ReaderDirection.topToBottom,
+                ),
+                child: Image(
                 key: ValueKey(
                   'image_${widget.chapter.id}_${widget.chapter.images[index]}_$reloadKey',
                 ),
@@ -1362,8 +1729,10 @@ class _ComicReaderGalleryState extends _ComicReaderState {
                     onReload: () => _reloadImage(index),
                   );
                 },
+              ),
               );
             },
+          ),
           ),
         );
       },
@@ -1372,6 +1741,7 @@ class _ComicReaderGalleryState extends _ComicReaderState {
 
   @override
   void dispose() {
+    _wheel.dispose();
     _pageController.dispose();
     super.dispose();
   }
@@ -1485,6 +1855,8 @@ class _ListViewReaderState extends _ComicReaderState {
   final List<Size?> _trueSizes = [];
   late final zoomable.ItemScrollController _itemScrollController;
   late final zoomable.ItemPositionsListener _itemPositionsListener;
+  late final zoomable.ScrollOffsetController _scrollOffsetController;
+  late final ReaderWheel _wheel;
 
   @override
   void initState() {
@@ -1492,13 +1864,20 @@ class _ListViewReaderState extends _ComicReaderState {
       _trueSizes.add(null);
     }
     _itemScrollController = zoomable.ItemScrollController();
+    _scrollOffsetController = zoomable.ScrollOffsetController();
     _itemPositionsListener = zoomable.ItemPositionsListener.create();
     _itemPositionsListener.itemPositions.addListener(_onListCurrentChange);
+    _wheel = _newListWheel(
+      itemScrollController: _itemScrollController,
+      scrollOffsetController: _scrollOffsetController,
+      lastIndex: widget.chapter.images.length - 1,
+    );
     super.initState();
   }
 
   @override
   void dispose() {
+    _wheel.dispose();
     _itemPositionsListener.itemPositions.removeListener(_onListCurrentChange);
     super.dispose();
   }
@@ -1554,10 +1933,14 @@ class _ListViewReaderState extends _ComicReaderState {
         for (var index = 0; index < widget.chapter.images.length; index++) {
           late Size renderSize;
           if (_trueSizes[index] != null) {
-            if (currentReaderDirection == ReaderDirection.topToBottom) {
+            if (widget.readerDirection == ReaderDirection.topToBottom) {
+              final contentWidth = readerSideFrame(
+                verticalReader: true,
+                viewport: Size(constraints.maxWidth, constraints.maxHeight),
+              ).fit(constraints.maxWidth);
               renderSize = Size(
-                constraints.maxWidth,
-                constraints.maxWidth *
+                contentWidth,
+                contentWidth *
                     _trueSizes[index]!.height /
                     _trueSizes[index]!.width,
               );
@@ -1568,6 +1951,10 @@ class _ListViewReaderState extends _ComicReaderState {
                   (super._fullScreen
                       ? super._appBarHeight()
                       : super._bottomBarHeight());
+              maxHeight = readerSideFrame(
+                verticalReader: false,
+                viewport: Size(constraints.maxWidth, constraints.maxHeight),
+              ).fit(maxHeight);
               renderSize = Size(
                 maxHeight *
                     _trueSizes[index]!.width /
@@ -1576,28 +1963,39 @@ class _ListViewReaderState extends _ComicReaderState {
               );
             }
           } else {
-            if (currentReaderDirection == ReaderDirection.topToBottom) {
-              renderSize = Size(constraints.maxWidth, constraints.maxWidth / 2);
+            if (widget.readerDirection == ReaderDirection.topToBottom) {
+              final contentWidth = readerSideFrame(
+                verticalReader: true,
+                viewport: Size(constraints.maxWidth, constraints.maxHeight),
+              ).fit(constraints.maxWidth);
+              renderSize = Size(contentWidth, contentWidth / 2);
             } else {
               // ReaderDirection.LEFT_TO_RIGHT
               // ReaderDirection.RIGHT_TO_LEFT
-              renderSize = Size(
+              renderSize =
+                  Size(
                 constraints.maxWidth / 2,
-                constraints.maxHeight,
+                readerSideFrame(
+                  verticalReader: false,
+                  viewport: Size(constraints.maxWidth, constraints.maxHeight),
+                ).fit(constraints.maxHeight),
               );
             }
           }
           var currentIndex = index;
           onTrueSize(Size size) {
+            if (_trueSizes[currentIndex] == size) return;
             setState(() {
               _trueSizes[currentIndex] = size;
             });
           }
 
+          final imageName = widget.chapter.images[index];
           _images.add(
             JMPageImage(
               widget.chapter.id,
-              widget.chapter.images[index],
+              imageName,
+              key: ValueKey('${widget.chapter.id}\n$imageName'),
               width: renderSize.width,
               height: renderSize.height,
               onTrueSize: onTrueSize,
@@ -1605,6 +2003,8 @@ class _ListViewReaderState extends _ComicReaderState {
           );
         }
         return zoomable.ZoomablePositionedList.builder(
+          onPointerScroll: _wheel.onScroll,
+          scrollOffsetController: _scrollOffsetController,
           gestureSpeed: currentGestureSpeed(),
           dragRegionLock: currentDragRegionLock(),
           minScale: readerZoomMinScale,
@@ -1641,7 +2041,11 @@ class _ListViewReaderState extends _ComicReaderState {
             if (widget.chapter.images.length == index) {
               return _buildNextEp();
             }
-            return _images[index];
+            return readerSideFrame(
+              verticalReader:
+                  widget.readerDirection == ReaderDirection.topToBottom,
+              viewport: Size(constraints.maxWidth, constraints.maxHeight),
+            ).place(_images[index]);
           },
         );
       },
@@ -1681,6 +2085,12 @@ class _TwoPageGalleryReaderState extends _ComicReaderState {
   List<PhotoViewGalleryPageOptions> options = [];
   late PhotoViewGallery _view;
   final Map<int, int> _imageProviderKeys = {};
+  late final ReaderWheel _wheel;
+  PhotoViewScaleState _wheelScale = PhotoViewScaleState.initial;
+
+  bool get _wheelPageEnabled =>
+      _wheelScale == PhotoViewScaleState.initial ||
+      _wheelScale == PhotoViewScaleState.zoomedOut;
 
   @override
   void initState() {
@@ -1690,6 +2100,7 @@ class _TwoPageGalleryReaderState extends _ComicReaderState {
     }
     super.initState();
     _pageController = PageController(initialPage: widget.startIndex ~/ 2);
+    _wheel = _newPageWheel(_wheelTurn);
     for (var index = 0; index < widget.chapter.images.length; index++) {
       _imageProviderKeys[index] = 0;
       ips.add(
@@ -1711,6 +2122,7 @@ class _TwoPageGalleryReaderState extends _ComicReaderState {
               : Axis.horizontal,
       reverse: widget.readerDirection == ReaderDirection.rightToLeft,
       onPageChanged: _onGalleryPageChange,
+      scaleStateChangedCallback: (state) => _wheelScale = state,
       backgroundDecoration: BoxDecoration(color: Colors.black),
     );
   }
@@ -1747,11 +2159,21 @@ class _TwoPageGalleryReaderState extends _ComicReaderState {
         PhotoViewGalleryPageOptions.customChild(
           disableGestures:
               currentReaderControllerType == ReaderControllerType.touchDouble ||
-              currentReaderControllerType ==
-                  ReaderControllerType.touchDoubleOnceNext,
-          child: LayoutBuilder(
+                  currentReaderControllerType ==
+                      ReaderControllerType.touchDoubleOnceNext,
+          child: readerMouseWheel(
+            enabled: () => _wheelPageEnabled,
+            onScroll: _wheel.onScroll,
+            child: LayoutBuilder(
             builder: (BuildContext context, BoxConstraints constraints) {
-              return Row(
+              return Padding(
+                padding: readerSidePaddingOf(
+                  context,
+                  constraints,
+                  verticalReader: widget.readerDirection ==
+                      ReaderDirection.topToBottom,
+                ),
+                child: Row(
                 children: [
                   Expanded(
                     child: Align(
@@ -1824,8 +2246,10 @@ class _TwoPageGalleryReaderState extends _ComicReaderState {
                     ),
                   ),
                 ],
+                ),
               );
             },
+          ),
           ),
         ),
       );
@@ -1858,8 +2282,27 @@ class _TwoPageGalleryReaderState extends _ComicReaderState {
 
   @override
   void dispose() {
+    _wheel.dispose();
     _pageController.dispose();
     super.dispose();
+  }
+
+  Future<void> _wheelTurn(int direction) {
+    if (!_pageController.hasClients) return Future.value();
+    final current = _pageController.page?.round() ?? (_current ~/ 2);
+    final last = (widget.chapter.images.length + 1) ~/ 2 - 1;
+    if (last < 0) return Future.value();
+    final index = (current + direction).clamp(0, last);
+    if (index == current) return Future.value();
+    if (readerWheelNoAnimation()) {
+      _pageController.jumpToPage(index);
+      return Future.value();
+    }
+    return _pageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 400),
+      curve: Curves.ease,
+    );
   }
 
   @override
@@ -1892,8 +2335,17 @@ class _TwoPageGalleryReaderState extends _ComicReaderState {
     }
   }
 
+  int? _pageOptionsStamp;
+
   @override
   Widget _buildViewer() {
+    final stamp =
+        Object.hash(currentReaderControllerType, currentTwoPageDirection);
+    if (_pageOptionsStamp != stamp) {
+      _pageOptionsStamp = stamp;
+      _buildOptions();
+    }
+    _buildView();
     return Stack(
       children: [GestureDetector(child: _view), _buildNextEpController()],
     );
