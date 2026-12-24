@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jasmine/configs/surface_appearance.dart';
@@ -9,6 +8,19 @@ void main() {
   setUp(() {
     previewSurfaceStyle(AppSurfaceStyle.liquidGlass);
     previewGlassTransmission(SurfaceAppearance.defaultGlassTransmission);
+  });
+
+  test('quartic corners morph to a capsule and respect top-only radii', () {
+    const size = Size(160, 80);
+    const radius = BorderRadius.vertical(top: Radius.circular(40));
+    final rest = GlassClipper(radius, 0).getClip(size);
+    final pressed = GlassClipper(radius, 1).getClip(size);
+    expect(rest.contains(const Offset(9, 9)), isTrue);
+    expect(pressed.contains(const Offset(9, 9)), isFalse);
+    expect(rest.contains(const Offset(1, 1)), isFalse);
+    expect(rest.contains(const Offset(1, 79)), isTrue);
+    expect(rest.contains(const Offset(159, 79)), isTrue);
+    expect(pressed.contains(const Offset(1, 79)), isFalse);
   });
 
   test('glass key light is shared in screen space instead of local centre', () {
@@ -145,15 +157,17 @@ void main() {
       tester.getCenter(find.byType(HotGlassCluster)),
     );
     await tester.pump(const Duration(milliseconds: 260));
-    final clip = tester.widget<ClipRRect>(
+    final clip = tester.widget<ClipPath>(
       find.descendant(
         of: find.byType(HotGlassCluster),
-        matching: find.byType(ClipRRect),
+        matching: find.byWidgetPredicate(
+          (w) => w is ClipPath && w.clipper is GlassClipper,
+        ),
       ),
     );
     expect(
-      clip.borderRadius.resolve(TextDirection.ltr).topLeft.x,
-      lessThan(50),
+      clip.clipper!.getClip(const Size(320, 480)).contains(const Offset(48, 1)),
+      isTrue,
     );
     await gesture.up();
     await tester.pumpAndSettle();

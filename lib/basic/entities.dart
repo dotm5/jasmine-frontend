@@ -706,24 +706,40 @@ class SelfInfo {
   late final int albumFavoritesMax;
 
   SelfInfo.fromJson(Map<String, dynamic> json) {
-    uid = json['uid'];
-    username = json['username'];
-    email = json['email'];
-    emailverified = json['emailverified'];
-    photo = json['photo'];
-    fname = json['fname'];
-    gender = json['gender'];
-    message = json['message'];
-    coin = json['coin'];
-    albumFavorites = json['album_favorites'];
-    s = json['s'];
-    levelName = json['level_name'];
-    level = json['level'];
-    nextLevelExp = json['nextLevelExp'];
-    exp = json['exp'];
-    expPercent = json['expPercent'];
-    badges = List.castFrom<dynamic, dynamic>(json['badges']);
-    albumFavoritesMax = json['album_favorites_max'];
+    String asString(dynamic value) =>
+        value is String || value is num || value is bool ? '$value' : '';
+
+    double asDouble(dynamic value) {
+      final n = double.tryParse(asString(value));
+      return n != null && n.isFinite ? n : 0.0;
+    }
+
+    int asInt(dynamic value) =>
+        int.tryParse(asString(value)) ?? asDouble(value).toInt();
+
+    uid = int.tryParse(asString(json['uid'])) ?? 0;
+    if (uid <= 0) {
+      throw const FormatException('Invalid account id');
+    }
+    username = asString(json['username']);
+    email = asString(json['email']);
+    emailverified = asString(json['emailverified']);
+    photo = asString(json['photo']);
+    fname = asString(json['fname']);
+    gender = asString(json['gender']);
+    message = asString(json['message']);
+    coin = asInt(json['coin']);
+    albumFavorites = asInt(json['album_favorites']);
+    s = asString(json['s']);
+    levelName = asString(json['level_name']);
+    level = asInt(json['level']);
+    nextLevelExp = asInt(json['nextLevelExp']);
+    exp = asString(json['exp']);
+    expPercent = asDouble(json['expPercent']);
+    badges = json['badges'] is List
+        ? List<dynamic>.from(json['badges'] as List)
+        : <dynamic>[];
+    albumFavoritesMax = asInt(json['album_favorites_max']);
   }
 
   Map<String, dynamic> toJson() {

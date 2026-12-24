@@ -115,7 +115,7 @@ try {
     # Local configuration and generated version asset are deliberately ignored.
     @("sdk.dir=$($sdk.Replace('\', '/'))", "flutter.sdk=$($flutterRoot.Replace('\', '/'))") |
         Set-Content -LiteralPath 'android\local.properties' -Encoding utf8NoBOM
-    '1.7.21-local' | Set-Content -LiteralPath 'lib\assets\version.txt' -Encoding utf8NoBOM
+    '1.8.2-local' | Set-Content -LiteralPath 'lib\assets\version.txt' -Encoding utf8NoBOM
     & $flutter pub get --enforce-lockfile
     Check-Exit 'Locked Flutter dependencies'
     $flutterConfigurationWritten = $true
@@ -150,7 +150,7 @@ try {
     Check-Exit 'APK manifest inspection'
     if (-not ($badging | Select-String -SimpleMatch "name='opensource.jasmine.local'")) { throw 'APK application ID is not the local build ID' }
     $badging | Set-Content -LiteralPath '.tmp\apk-badging.txt' -Encoding utf8
-    $artifact = 'dist\jasmine-local-1.7.21-arm64.apk'
+    $artifact = 'dist\jasmine-local-1.8.2-arm64.apk'
     Copy-Item -LiteralPath $apk -Destination $artifact
     $commit = & git rev-parse HEAD
     Check-Exit 'Source revision'

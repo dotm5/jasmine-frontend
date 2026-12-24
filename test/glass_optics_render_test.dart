@@ -3,6 +3,82 @@ import 'dart:ui' as ui;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('resting lens disperses a grey ramp only along its local rim', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      final program = await ui.FragmentProgram.fromAsset(
+        'shaders/hot_glass_backdrop.frag',
+      );
+      // An off-centre control in a larger render pass. The ramp makes a
+      // change in sample position measurable without platform-specific goldens.
+      const rect = ui.Rect.fromLTWH(0, 0, 240, 160);
+      final scene = ui.PictureRecorder();
+      ui.Canvas(scene).drawRect(
+        rect,
+        ui.Paint()
+          ..shader = ui.Gradient.linear(
+            const ui.Offset(0, 30),
+            const ui.Offset(0, 50),
+            [const ui.Color(0xff000000), const ui.Color(0xffffffff)],
+          ),
+      );
+      final picture = scene.endRecording();
+      final texture = await picture.toImage(240, 160);
+      for (final dispersion in [0.0, 2.2]) {
+        final shader = program.fragmentShader();
+        final values = <double>[
+          240,
+          160,
+          54,
+          32,
+          160,
+          80,
+          32,
+          32,
+          32,
+          32,
+          0,
+          1,
+          12,
+          dispersion,
+          0,
+          .5,
+          .5,
+          0,
+        ];
+        for (var i = 0; i < values.length; i++) {
+          shader.setFloat(i, values[i]);
+        }
+        shader.setImageSampler(0, texture);
+        final recorder = ui.PictureRecorder();
+        ui.Canvas(recorder).drawRect(rect, ui.Paint()..shader = shader);
+        final result = recorder.endRecording();
+        final image = await result.toImage(240, 160);
+        final pixels =
+            (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+        int channel(int y, int c) => pixels.getUint8((y * 240 + 134) * 4 + c);
+        expect(
+          channel(33, 1),
+          greaterThan(65),
+          reason: 'Refraction bends into the lens',
+        );
+        expect(
+          channel(33, 2) - channel(33, 0),
+          dispersion == 0 ? equals(0) : greaterThan(1),
+        );
+        for (var i = 0; i < 4; i++) {
+          expect(channel(72, i), 255);
+        }
+        image.dispose();
+        result.dispose();
+        shader.dispose();
+      }
+      texture.dispose();
+      picture.dispose();
+    });
+  });
+
   testWidgets('glass optics keep local geometry at different pixel densities', (
     tester,
   ) async {
@@ -19,6 +95,9 @@ void main() {
           .5,
           .5,
           0,
+          28,
+          28,
+          28,
           28,
           1.25,
           0,

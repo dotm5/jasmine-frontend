@@ -48,26 +48,24 @@ Map<String, dynamic> albumFixture(int id) => {
   'is_favorite': true,
 };
 
+// Exercise the mixed scalar representations accepted by v1.8.2.
 Map<String, dynamic> userFixture() => {
   'uid': '42',
   'username': 'fixture-user',
-  'email': '',
-  'emailverified': '0',
-  'photo': '',
-  'fname': '',
-  'gender': '',
+  'email': null,
+  'emailverified': 1,
   'message': null,
-  'coin': '0',
-  'album_favorites': 1,
-  's': '',
-  'favorite_list': [],
+  'coin': '7.0',
+  'album_favorites': '1',
+  's': 'fixture-avs==',
+  'favorite_list': null,
   'level_name': 'Fixture',
-  'level': 1,
-  'nextLevelExp': 10,
-  'exp': '0',
-  'expPercent': 0.0,
-  'badges': [],
-  'album_favorites_max': 100,
+  'level': '1',
+  'nextLevelExp': '10',
+  'exp': 3,
+  'expPercent': '30.5',
+  'badges': null,
+  'album_favorites_max': '100',
 };
 
 Map<String, dynamic> commentFixture() => {

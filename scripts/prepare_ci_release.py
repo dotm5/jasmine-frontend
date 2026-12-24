@@ -89,7 +89,8 @@ def main():
     (output / "SHA256SUMS.txt").write_text("".join(f"{sha256(output / item)}  {item}\n" for item in files), encoding="utf-8")
     (output / "release-notes.md").write_text(
         "## Jasmine Android ARM64\n\n"
-        "- Material 3 Expressive 风格、响应式导航与宽屏布局。\n"
+        "- 对齐上游 v1.8.2 登录协议和账号字段，兼容旧版数据。旧版升级后如仍无法登录，请在网络设置中刷新或更换分流。\n"
+        "- 液态玻璃使用超椭圆轮廓、边缘折射、色散和菲涅尔反射。完整光效需要 Impeller 支持。\n"
         "- 收藏、历史、阅读、下载与分组设置。\n"
         "- 自动执行前后端测试、合成 API 集成测试、签名及包体检查后发布。\n\n"
         "同包名、同签名，可覆盖安装；请保留应用数据。CI 使用本地合成数据，不代表真实服务或实机已通过。\n\n"

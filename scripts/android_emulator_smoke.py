@@ -454,7 +454,7 @@ class Smoke:
         self.adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
         self.adb("shell", "wm", "dismiss-keyguard")
         manifest = json.loads((root / "dist" / "build-manifest.json").read_text(encoding="utf-8-sig"))
-        apk = root / "dist" / "jasmine-local-1.7.21-arm64.apk"
+        apk = root / "dist" / "jasmine-local-1.8.2-arm64.apk"
         sha256 = hashlib.sha256(apk.read_bytes()).hexdigest()
         if sha256 != manifest["sha256"] or manifest["packageId"] != PACKAGE:
             raise ValueError("APK differs from the verified build manifest")
@@ -468,7 +468,7 @@ class Smoke:
             raise RuntimeError(f"Package installation failed: {installed}")
         package_info = self.adb("shell", "dumpsys", "package", PACKAGE)
         self.save_text("package.txt", package_info)
-        if "primaryCpuAbi=arm64-v8a" not in package_info or "versionName=1.7.21-local" not in package_info:
+        if "primaryCpuAbi=arm64-v8a" not in package_info or "versionName=1.8.2-local" not in package_info:
             raise RuntimeError("Installed ABI/version mismatch")
         self.passed("install_original_arm64_apk", reused_identical_install=reused)
         self.adb("shell", "am", "force-stop", PACKAGE)

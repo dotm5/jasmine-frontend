@@ -59,7 +59,7 @@ jobs:
           rustup default 1.97.1
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.3.11579264" "platforms;android-35" "build-tools;35.0.0"
           mkdir -p .tmp
-          echo "1.7.21-local" > lib/assets/version.txt
+          echo "1.8.2-local" > lib/assets/version.txt
       - name: Test and build pinned backend
         run: |
           if ! python native/scripts/ci_android.py --output "$PWD/.tmp/backend-bundle" > .tmp/backend-ci.log 2>&1; then

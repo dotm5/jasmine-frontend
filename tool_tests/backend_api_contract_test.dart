@@ -218,6 +218,13 @@ void main() {
       () async {
         final user = await api.login('fixture-user', 'fixture-password');
         expect(user.uid, 42);
+        expect(user.emailverified, '1');
+        expect(user.email, isEmpty);
+        expect(user.coin, 7);
+        expect(user.exp, '3');
+        expect(user.expPercent, 30.5);
+        expect(user.badges, isEmpty);
+        expect(user.albumFavoritesMax, 100);
         expect(await api.loadUsername(), 'fixture-user');
         expect(await api.loadPassword(), 'fixture-password');
         expect(await api.loadLastLoginUsername(), 'fixture-user');
@@ -229,6 +236,7 @@ void main() {
         expect(listRequest.uri.queryParameters['folder_id'], '17');
         expect(listRequest.uri.queryParameters['page'], '2');
         expect(listRequest.cookie, contains('session=fixture=='));
+        expect(listRequest.cookie, contains('AVS=fixture-avs=='));
         await api.createFavoriteFolder('Folder & +?');
         expect(server.calls.last.form['type'], 'add');
         await api.renameFavoriteFolder(17, 'Renamed & +?');
