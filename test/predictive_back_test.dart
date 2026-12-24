@@ -121,6 +121,33 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('the retained route comes into focus as the card recedes', (
+    tester,
+  ) async {
+    await setup(tester);
+    await back(tester, 'startBackGesture');
+    double depth() =>
+        tester
+            .widget<BackGestureSurface>(
+              find
+                  .ancestor(
+                    of: find.text('home'),
+                    matching: find.byType(BackGestureSurface),
+                  )
+                  .first,
+            )
+            .depth;
+    await back(tester, 'updateBackGestureProgress', progress: .2);
+    final start = depth();
+    expect(start, greaterThan(.5));
+    await back(tester, 'updateBackGestureProgress', progress: .75);
+    expect(depth(), lessThan(start));
+    await back(tester, 'cancelBackGesture');
+    await tester.pumpAndSettle();
+    expect(navigator.currentState!.userGestureInProgress, isFalse);
+    expect(find.byKey(detail), findsOneWidget);
+  });
+
   for (final edge in [0, 1]) {
     testWidgets(
       'edge $edge tracks progress, direction and vertical drag; cancel retains state',

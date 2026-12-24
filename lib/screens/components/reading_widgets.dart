@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../basic/entities.dart';
+import '../../configs/content_convert.dart';
 import 'hot_glass.dart';
 import 'images.dart';
 import 'types.dart';
@@ -146,7 +147,7 @@ class ReadingCoverTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final sealed = comic is ComicSimple && (comic as ComicSimple).sealed;
-    final title = Text(
+    final title = CcText(
       comic.name,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
@@ -221,7 +222,7 @@ class ReadingCoverTile extends StatelessWidget {
                 title,
                 if ((subtitle ?? comic.author).trim().isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  Text(
+                  CcText(
                     subtitle ?? comic.author,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -266,7 +267,7 @@ class ContinueReadingCard extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        Text(
+        CcText(
           comic.name,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
@@ -275,7 +276,7 @@ class ContinueReadingCard extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        Text(
+        CcText(
           position,
           style: theme.textTheme.bodyMedium?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,

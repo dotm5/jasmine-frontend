@@ -8,7 +8,7 @@ enum AppSurfaceStyle { liquidGlass, material3 }
 @immutable
 class SurfaceAppearance {
   const SurfaceAppearance({
-    this.style = AppSurfaceStyle.liquidGlass,
+    this.style = AppSurfaceStyle.material3,
     this.glassTransmission = defaultGlassTransmission,
   }) : assert(
          glassTransmission >= minGlassTransmission &&
@@ -85,8 +85,8 @@ String _persistedStyle(AppSurfaceStyle style) => switch (style) {
 };
 
 AppSurfaceStyle _parseStyle(String value) => switch (value) {
-  _material3Value => AppSurfaceStyle.material3,
-  _ => AppSurfaceStyle.liquidGlass,
+  _liquidGlassValue => AppSurfaceStyle.liquidGlass,
+  _ => AppSurfaceStyle.material3,
 };
 
 Future<void> initSurfaceAppearance() async {
@@ -98,7 +98,11 @@ Future<void> initSurfaceAppearance() async {
           ? SurfaceAppearance._clampTransmission(parsedTransmission)
           : SurfaceAppearance.defaultGlassTransmission;
   surfaceAppearance.value = SurfaceAppearance(
-    style: _parseStyle(storedStyle),
+    // A pre-upgrade glass user may have customised only the density.
+    style:
+        storedStyle.isEmpty && parsedTransmission?.isFinite == true
+            ? AppSurfaceStyle.liquidGlass
+            : _parseStyle(storedStyle),
     glassTransmission: transmission,
   );
 }

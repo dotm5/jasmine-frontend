@@ -77,7 +77,6 @@ ThemeData _buildAppTheme(ColorScheme scheme, Brightness brightness) {
     textTheme: textTheme,
     primaryTextTheme: textTheme,
     scaffoldBackgroundColor: scheme.surface,
-    dialogBackgroundColor: scheme.surface,
     appBarTheme: AppBarTheme(
       systemOverlayStyle: statusBarOverlay,
       backgroundColor: scheme.surface,
@@ -90,20 +89,29 @@ ThemeData _buildAppTheme(ColorScheme scheme, Brightness brightness) {
         fontWeight: FontWeight.w700,
       ),
     ),
-    bottomAppBarTheme: BottomAppBarTheme(color: scheme.surface, elevation: 1),
+    bottomAppBarTheme: BottomAppBarTheme(
+      color: scheme.surfaceContainer,
+      elevation: 0,
+    ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: scheme.surface,
-      surfaceTintColor: scheme.surfaceTint,
+      backgroundColor: scheme.surfaceContainer,
+      surfaceTintColor: Colors.transparent,
       indicatorColor: scheme.secondaryContainer,
       indicatorShape: const StadiumBorder(),
       elevation: 0,
       height: 80,
-      labelTextStyle: MaterialStatePropertyAll(navLabelStyle),
-      iconTheme: MaterialStateProperty.resolveWith(
+      labelTextStyle: WidgetStateProperty.resolveWith((states) {
+        final selected = states.contains(WidgetState.selected);
+        return navLabelStyle.copyWith(
+          color: selected ? scheme.onSurface : scheme.onSurfaceVariant,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        );
+      }),
+      iconTheme: WidgetStateProperty.resolveWith(
         (states) => IconThemeData(
           color:
-              states.contains(MaterialState.selected)
-                  ? scheme.primary
+              states.contains(WidgetState.selected)
+                  ? scheme.onSecondaryContainer
                   : scheme.onSurfaceVariant,
         ),
       ),
@@ -123,9 +131,9 @@ ThemeData _buildAppTheme(ColorScheme scheme, Brightness brightness) {
       ),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
-      backgroundColor: scheme.primary,
-      foregroundColor: scheme.onPrimary,
-      elevation: 4,
+      backgroundColor: scheme.primaryContainer,
+      foregroundColor: scheme.onPrimaryContainer,
+      elevation: 3,
     ),
     cardTheme: CardTheme(
       elevation: 0,
@@ -133,8 +141,17 @@ ThemeData _buildAppTheme(ColorScheme scheme, Brightness brightness) {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
       surfaceTintColor: scheme.surfaceTint,
     ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: scheme.surfaceContainerLow,
+      surfaceTintColor: Colors.transparent,
+      dragHandleColor: scheme.onSurfaceVariant,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+    ),
     dialogTheme: DialogTheme(
-      backgroundColor: scheme.surface,
+      backgroundColor: scheme.surfaceContainerHigh,
+      surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
       titleTextStyle: textTheme.titleLarge?.copyWith(
         fontWeight: FontWeight.w600,
@@ -142,9 +159,10 @@ ThemeData _buildAppTheme(ColorScheme scheme, Brightness brightness) {
       contentTextStyle: textTheme.bodyMedium,
     ),
     snackBarTheme: SnackBarThemeData(
-      backgroundColor: scheme.surfaceVariant,
+      backgroundColor: scheme.inverseSurface,
+      actionTextColor: scheme.inversePrimary,
       contentTextStyle: textTheme.bodyMedium?.copyWith(
-        color: scheme.onSurface,
+        color: scheme.onInverseSurface,
         fontWeight: FontWeight.w500,
       ),
       behavior: SnackBarBehavior.floating,
@@ -153,7 +171,7 @@ ThemeData _buildAppTheme(ColorScheme scheme, Brightness brightness) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: scheme.surfaceVariant,
+      fillColor: scheme.surfaceContainerHighest,
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(20),
         borderSide: BorderSide(color: scheme.outline),
@@ -164,34 +182,13 @@ ThemeData _buildAppTheme(ColorScheme scheme, Brightness brightness) {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(20),
-        borderSide: BorderSide(color: scheme.primary),
+        borderSide: BorderSide(color: scheme.primary, width: 2),
       ),
       labelStyle: textTheme.bodyMedium?.copyWith(
         color: scheme.onSurfaceVariant,
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
-      style: ButtonStyle(
-        backgroundColor: WidgetStateProperty.resolveWith(
-          (states) =>
-              states.contains(WidgetState.disabled) ? null : scheme.secondary,
-        ),
-        foregroundColor: WidgetStateProperty.resolveWith(
-          (states) =>
-              states.contains(WidgetState.disabled) ? null : scheme.onSecondary,
-        ),
-        minimumSize: const WidgetStatePropertyAll(Size(64, 56)),
-        padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-        ),
-        shape: const WidgetStatePropertyAll(StadiumBorder()),
-        textStyle: MaterialStatePropertyAll(
-          (textTheme.labelLarge ?? const TextStyle(fontWeight: FontWeight.w600))
-              .copyWith(fontWeight: FontWeight.w600),
-        ),
-      ),
-    ),
-    elevatedButtonTheme: ElevatedButtonThemeData(
       style: ButtonStyle(
         backgroundColor: WidgetStateProperty.resolveWith(
           (states) =>
@@ -205,8 +202,45 @@ ThemeData _buildAppTheme(ColorScheme scheme, Brightness brightness) {
         padding: const WidgetStatePropertyAll(
           EdgeInsets.symmetric(horizontal: 24, vertical: 14),
         ),
-        shape: const WidgetStatePropertyAll(StadiumBorder()),
-        textStyle: MaterialStatePropertyAll(
+        shape: WidgetStateProperty.resolveWith(
+          (states) => RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(
+              states.contains(WidgetState.pressed) ? 16 : 32,
+            ),
+          ),
+        ),
+        animationDuration: const Duration(milliseconds: 160),
+        textStyle: WidgetStatePropertyAll(
+          (textTheme.labelLarge ?? const TextStyle(fontWeight: FontWeight.w600))
+              .copyWith(fontWeight: FontWeight.w600),
+        ),
+      ),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ButtonStyle(
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (states) =>
+              states.contains(WidgetState.disabled)
+                  ? null
+                  : scheme.surfaceContainerLow,
+        ),
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (states) =>
+              states.contains(WidgetState.disabled) ? null : scheme.primary,
+        ),
+        minimumSize: const WidgetStatePropertyAll(Size(64, 56)),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+        ),
+        shape: WidgetStateProperty.resolveWith(
+          (states) => RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(
+              states.contains(WidgetState.pressed) ? 16 : 32,
+            ),
+          ),
+        ),
+        animationDuration: const Duration(milliseconds: 160),
+        textStyle: WidgetStatePropertyAll(
           (textTheme.labelLarge ?? const TextStyle(fontWeight: FontWeight.w600))
               .copyWith(fontWeight: FontWeight.w600),
         ),
@@ -219,8 +253,14 @@ ThemeData _buildAppTheme(ColorScheme scheme, Brightness brightness) {
               states.contains(WidgetState.disabled) ? null : scheme.primary,
         ),
         minimumSize: const WidgetStatePropertyAll(Size(64, 52)),
-        shape: const WidgetStatePropertyAll(StadiumBorder()),
-        overlayColor: MaterialStatePropertyAll(scheme.primary.withOpacity(.12)),
+        shape: WidgetStateProperty.resolveWith(
+          (states) => RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(
+              states.contains(WidgetState.pressed) ? 16 : 32,
+            ),
+          ),
+        ),
+        animationDuration: const Duration(milliseconds: 160),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
@@ -229,13 +269,14 @@ ThemeData _buildAppTheme(ColorScheme scheme, Brightness brightness) {
           (states) =>
               states.contains(WidgetState.disabled) ? null : scheme.primary,
         ),
-        textStyle: MaterialStatePropertyAll(
+        textStyle: WidgetStatePropertyAll(
           textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
         ),
       ),
     ),
     chipTheme: ChipThemeData(
-      backgroundColor: scheme.surfaceVariant,
+      backgroundColor: scheme.surfaceContainerLow,
+      checkmarkColor: scheme.onSecondaryContainer,
       selectedColor: scheme.secondaryContainer,
       secondarySelectedColor: scheme.primaryContainer,
       labelStyle: textTheme.bodyMedium,
@@ -247,9 +288,9 @@ ThemeData _buildAppTheme(ColorScheme scheme, Brightness brightness) {
     ),
     sliderTheme: SliderThemeData(
       activeTrackColor: scheme.primary,
-      inactiveTrackColor: scheme.onSurface.withOpacity(.2),
+      inactiveTrackColor: scheme.secondaryContainer,
       thumbColor: scheme.primary,
-      overlayColor: scheme.primary.withOpacity(.16),
+      overlayColor: scheme.primary.withValues(alpha: .16),
       trackHeight: 3,
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(

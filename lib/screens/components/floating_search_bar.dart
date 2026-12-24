@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/physics.dart';
 
 import '../../configs/surface_appearance.dart';
 import 'expressive_page_transitions.dart';
@@ -45,6 +44,7 @@ class _FloatingSearchBarScreenState extends State<FloatingSearchBarScreen>
   Offset _backOrigin = Offset.zero;
   double _backDy = 0;
   double _backBase = 0;
+  final _release = BackRelease();
 
   @override
   void initState() {
@@ -112,10 +112,11 @@ class _FloatingSearchBarScreenState extends State<FloatingSearchBarScreen>
     _backBase = _back.isAnimating ? _back.value : 0;
     _back.stop();
     _backActive = true;
-    _backOrigin = event.touchOffset!;
+    if (_backBase == 0 || _backEdge != event.swipeEdge) _backDy = 0;
+    _backOrigin = event.touchOffset! - Offset(0, _backDy);
     _backEdge = event.swipeEdge;
-    _backDy = 0;
     _back.value = _backBase + (1 - _backBase) * event.progress;
+    _release.start(_back.value);
     setState(() {});
     return true;
   }
@@ -125,6 +126,7 @@ class _FloatingSearchBarScreenState extends State<FloatingSearchBarScreen>
     if (!mounted || !_backActive || _closing) return;
     _backDy = (event.touchOffset?.dy ?? _backOrigin.dy) - _backOrigin.dy;
     _back.value = _backBase + (1 - _backBase) * event.progress;
+    _release.sample(_back.value);
     setState(() {});
   }
 
@@ -135,19 +137,11 @@ class _FloatingSearchBarScreenState extends State<FloatingSearchBarScreen>
     if (MediaQuery.disableAnimationsOf(context)) {
       _back.value = 0;
     } else {
-      _back
-          .animateWith(
-            SpringSimulation(
-              const SpringDescription(mass: 1, stiffness: 900, damping: 60),
-              _back.value,
-              0,
-              0,
-              tolerance: const Tolerance(distance: .001, velocity: .01),
-            ),
-          )
-          .whenCompleteOrCancel(() {
-            if (mounted && !_backActive && !_closing) _back.value = 0;
-          });
+      _back.animateWith(_release.spring(_back.value, 0)).whenCompleteOrCancel(
+        () {
+          if (mounted && !_backActive && !_closing) _back.value = 0;
+        },
+      );
     }
   }
 
@@ -187,19 +181,30 @@ class _FloatingSearchBarScreenState extends State<FloatingSearchBarScreen>
             children: [
               widget.child,
               if (_visible) ...[
-                FadeTransition(
-                  opacity: _animation,
-                  child: ModalBarrier(
-                    // A surface-coloured veil lowers detail contrast before
-                    // the optical filters sample it. Unlike a black scrim it
-                    // also attenuates dark headings in light mode, keeping
-                    // transparent glass controls readable without frosting.
-                    color:
-                        appearance.isLiquidGlass
-                            ? scheme.surface.withValues(alpha: .82)
-                            : scheme.scrim.withValues(alpha: .32),
-                    onDismiss: _hideSearchBar,
-                    semanticsLabel: '关闭搜索',
+                AnimatedBuilder(
+                  animation: _back,
+                  builder:
+                      (context, child) => Opacity(
+                        opacity:
+                            MediaQuery.disableAnimationsOf(context)
+                                ? 1
+                                : 1 - .6 * _back.value,
+                        child: child,
+                      ),
+                  child: FadeTransition(
+                    opacity: _animation,
+                    child: ModalBarrier(
+                      // A surface-coloured veil lowers detail contrast before
+                      // the optical filters sample it. Unlike a black scrim it
+                      // also attenuates dark headings in light mode, keeping
+                      // transparent glass controls readable without frosting.
+                      color:
+                          appearance.isLiquidGlass
+                              ? scheme.surface.withValues(alpha: .82)
+                              : scheme.scrim.withValues(alpha: .32),
+                      onDismiss: _hideSearchBar,
+                      semanticsLabel: '关闭搜索',
+                    ),
                   ),
                 ),
                 AnimatedBuilder(

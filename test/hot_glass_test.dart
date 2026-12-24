@@ -234,4 +234,66 @@ void main() {
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('high contrast keeps glass controls opaque and usable', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(highContrast: true),
+          child: HotGlassCluster(child: Text('内容')),
+        ),
+      ),
+    );
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(find.text('内容'), findsOneWidget);
+  });
+
+  for (final style in AppSurfaceStyle.values) {
+    testWidgets('drag previews then commits a destination in $style', (
+      tester,
+    ) async {
+      previewSurfaceStyle(style);
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final selections = <int>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdaptiveAppScaffold(
+            body: const SizedBox.expand(),
+            selectedIndex: 0,
+            onDestinationSelected: selections.add,
+            destinations: const [
+              NavigationDestination(icon: Icon(Icons.home), label: '首页'),
+              NavigationDestination(icon: Icon(Icons.history), label: '历史'),
+              NavigationDestination(icon: Icon(Icons.book), label: '书架'),
+            ],
+          ),
+        ),
+      );
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('首页')),
+      );
+      await gesture.moveBy(const Offset(48, 0));
+      await gesture.moveTo(tester.getCenter(find.text('书架')));
+      await tester.pump();
+      expect(selections, isEmpty);
+      expect(
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        2,
+      );
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(selections, [2]);
+      final second = await tester.startGesture(
+        tester.getCenter(find.text('首页')),
+      );
+      await second.moveBy(const Offset(50, 0));
+      await second.moveTo(tester.getCenter(find.text('历史')));
+      await second.cancel();
+      await tester.pumpAndSettle();
+      expect(selections, [2]);
+    });
+  }
 }

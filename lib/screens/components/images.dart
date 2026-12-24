@@ -12,6 +12,8 @@ import 'package:jasmine/basic/methods.dart';
 import 'package:jasmine/screens/components/types.dart';
 
 import '../file_photo_view_screen.dart';
+import '../../configs/image_upscale.dart';
+import '../../configs/upscale_bitmap.dart';
 
 //JM3x4Cover
 class JM3x4ImageProvider extends ImageProvider<JM3x4ImageProvider> {
@@ -21,7 +23,10 @@ class JM3x4ImageProvider extends ImageProvider<JM3x4ImageProvider> {
   JM3x4ImageProvider(this.comicId, {this.scale = 1.0});
 
   @override
-  ImageStreamCompleter loadImage(JM3x4ImageProvider key, ImageDecoderCallback decode) {
+  ImageStreamCompleter loadImage(
+    JM3x4ImageProvider key,
+    ImageDecoderCallback decode,
+  ) {
     return MultiFrameImageStreamCompleter(
       codec: _loadAsync(key),
       scale: key.scale,
@@ -51,7 +56,8 @@ class JM3x4ImageProvider extends ImageProvider<JM3x4ImageProvider> {
   int get hashCode => Object.hash(comicId, scale);
 
   @override
-  String toString() => '$runtimeType('
+  String toString() =>
+      '$runtimeType('
       ' comicId: ${describeIdentity(comicId)},'
       ' scale: $scale'
       ')';
@@ -63,14 +69,22 @@ class PageImageProvider extends ImageProvider<PageImageProvider> {
   final String imageName;
   final double scale;
 
-  PageImageProvider(this.id, this.imageName, {this.scale = 1.0});
+  final String? path;
+  final UpscaleConfig? config;
+
+  PageImageProvider(this.id, this.imageName, {this.scale = 1.0, this.path})
+    : config = currentUpscale;
 
   @override
-  ImageStreamCompleter loadImage(PageImageProvider key, ImageDecoderCallback decode) {
-    return MultiFrameImageStreamCompleter(
-      codec: _loadAsync(key),
-      scale: key.scale,
-    );
+  ImageStreamCompleter loadImage(
+    PageImageProvider key,
+    ImageDecoderCallback decode,
+  ) {
+    final codec = _loadAsync(key);
+    if (key.config == null) {
+      return MultiFrameImageStreamCompleter(codec: codec, scale: key.scale);
+    }
+    return _EnhancedFrames(key, codec);
   }
 
   @override
@@ -81,7 +95,9 @@ class PageImageProvider extends ImageProvider<PageImageProvider> {
   Future<ui.Codec> _loadAsync(PageImageProvider key) async {
     assert(key == this);
     return ui.instantiateImageCodec(
-      await File(await methods.jmPageImage(id, imageName)).readAsBytes(),
+      await File(
+        path ?? await methods.jmPageImage(id, imageName),
+      ).readAsBytes(),
     );
   }
 
@@ -91,18 +107,127 @@ class PageImageProvider extends ImageProvider<PageImageProvider> {
     final PageImageProvider typedOther = other;
     return id == typedOther.id &&
         imageName == typedOther.imageName &&
+        config == typedOther.config &&
         scale == typedOther.scale;
   }
 
   @override
-  int get hashCode => Object.hash(id, imageName, scale);
+  int get hashCode => Object.hash(id, imageName, scale, config);
 
   @override
-  String toString() => '$runtimeType('
+  String toString() =>
+      '$runtimeType('
       ' id: ${describeIdentity(id)},'
       ' imageName: ${describeIdentity(imageName)},'
       ' scale: $scale'
       ')';
+}
+
+/// Publish the original frame immediately. The codec retains full control over
+/// animations. Off-screen prefetches can resume when a real listener arrives.
+class _EnhancedFrames extends MultiFrameImageStreamCompleter {
+  _EnhancedFrames(this.page, Future<ui.Codec> codec)
+    : _single = codec.then((c) => c.frameCount == 1, onError: (_) => false),
+      super(codec: codec, scale: page.scale);
+
+  final PageImageProvider page;
+  final Future<bool> _single;
+  ImageInfo? _original; // borrowed from the superclass until the next setImage
+  bool _busy = false;
+  bool _finished = false;
+
+  @override
+  void setImage(ImageInfo image) {
+    _original = image;
+    super.setImage(image);
+    _schedule();
+  }
+
+  @override
+  void addListener(ImageStreamListener listener) {
+    super.addListener(listener);
+    _schedule();
+  }
+
+  Future<void> _schedule() async {
+    final source = _original;
+    if (_busy || _finished || source == null || !hasListeners) return;
+    _busy = true;
+    bool active() =>
+        hasListeners &&
+        identical(_original, source) &&
+        currentUpscale == page.config;
+    try {
+      if (!await _single) {
+        _finished = true;
+        return;
+      }
+      if (!active()) return;
+      final enhanced = await enhancePage(source.image, page.config!, active);
+      if (!active()) {
+        enhanced?.dispose();
+        return;
+      }
+      _finished = true;
+      if (enhanced == null) return;
+      // ImageCache charges only the first frame. Keep the larger replacement
+      // live while visible, but never cache it at the smaller frame's cost.
+      PaintingBinding.instance.imageCache.evict(page, includeLive: false);
+      _original = null;
+      super.setImage(
+        ImageInfo(
+          image: enhanced,
+          scale: source.scale * enhanced.width / source.image.width,
+        ),
+      );
+    } finally {
+      _busy = false;
+    }
+  }
+}
+
+/// Re-resolve cached gallery options when the reader controls or screen change.
+class ReaderPageImage extends StatelessWidget {
+  const ReaderPageImage({
+    super.key,
+    required this.image,
+    required this.fit,
+    this.width,
+    this.height,
+    this.loadingBuilder,
+    this.errorBuilder,
+  });
+  final ImageProvider image;
+  final BoxFit fit;
+  final double? width;
+  final double? height;
+  final ImageLoadingBuilder? loadingBuilder;
+  final ImageErrorWidgetBuilder? errorBuilder;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+    valueListenable: upscaleRevision,
+    builder: (context, _, child) {
+      final source = image;
+      final provider =
+          source is PageImageProvider && source.config != currentUpscale
+              ? PageImageProvider(
+                source.id,
+                source.imageName,
+                path: source.path,
+                scale: source.scale,
+              )
+              : source;
+      return Image(
+        image: provider,
+        fit: fit,
+        width: width,
+        height: height,
+        loadingBuilder: loadingBuilder,
+        errorBuilder: errorBuilder,
+      );
+    },
+  );
 }
 
 // 远端图片
@@ -239,9 +364,14 @@ class JMPageImage extends StatefulWidget {
   final double? height;
   final Function(Size size)? onTrueSize;
 
-  const JMPageImage(this.id, this.imageName,
-      {Key? key, this.width, this.height, this.onTrueSize})
-      : super(key: key);
+  const JMPageImage(
+    this.id,
+    this.imageName, {
+    Key? key,
+    this.width,
+    this.height,
+    this.onTrueSize,
+  }) : super(key: key);
 
   @override
   State<StatefulWidget> createState() => _JMPageImageState();
@@ -301,60 +431,77 @@ class _JMPageImageState extends State<JMPageImage> {
 
   @override
   Widget build(BuildContext context) => pathFutureImage(
-    context, _future, widget.width, widget.height,
-    key: _futureKey, onReload: _reload,
+    context,
+    _future,
+    widget.width,
+    widget.height,
+    key: _futureKey,
+    onReload: _reload,
+    page: (widget.id, widget.imageName),
   );
 }
 
 Widget pathFutureImage(
-    BuildContext context, Future<String> future, double? width, double? height,
-    {BoxFit fit = BoxFit.cover,
-    List<LongPressMenuItem>? longPressMenuItems,
-    Key? key,
-    VoidCallback? onReload}) {
+  BuildContext context,
+  Future<String> future,
+  double? width,
+  double? height, {
+  BoxFit fit = BoxFit.cover,
+  List<LongPressMenuItem>? longPressMenuItems,
+  Key? key,
+  (int, String)? page,
+  VoidCallback? onReload,
+}) {
   // 使用 key 来确保 FutureBuilder 完全重建
   return FutureBuilder<String>(
-      key: key,
-      future: future,
-      builder: (BuildContext context, AsyncSnapshot<String> snapshot) {
-        // 检查是否有错误
-        if (snapshot.hasError) {
-          debugPrient("${snapshot.error}");
-          debugPrient("${snapshot.stackTrace}");
-          return buildError(
-            context,
-            width,
-            height,
-            longPressMenuItems: longPressMenuItems,
-            onReload: onReload,
-          );
-        }
-        // 检查是否完成
-        if (snapshot.connectionState == ConnectionState.done) {
-          return buildFile(
-            context,
-            snapshot.data!,
-            width,
-            height,
-            fit: fit,
-            onReload: onReload,
-            longPressMenuItems: longPressMenuItems,
-          );
-        }
-        // 其他状态（waiting, active, none）都显示加载状态
-        return buildLoading(
+    key: key,
+    future: future,
+    builder: (BuildContext context, AsyncSnapshot<String> snapshot) {
+      // 检查是否有错误
+      if (snapshot.hasError) {
+        debugPrient("${snapshot.error}");
+        debugPrient("${snapshot.stackTrace}");
+        return buildError(
           context,
           width,
           height,
           longPressMenuItems: longPressMenuItems,
+          onReload: onReload,
         );
-      });
+      }
+      // 检查是否完成
+      if (snapshot.connectionState == ConnectionState.done) {
+        return buildFile(
+          context,
+          snapshot.data!,
+          width,
+          height,
+          page: page,
+          fit: fit,
+          onReload: onReload,
+          longPressMenuItems: longPressMenuItems,
+        );
+      }
+      // 其他状态（waiting, active, none）都显示加载状态
+      return buildLoading(
+        context,
+        width,
+        height,
+        longPressMenuItems: longPressMenuItems,
+      );
+    },
+  );
 }
 
 // 通用方法
 
-Widget buildSvg(String source, double? width, double? height,
-    {Color? color, double? margin}) {
+Widget buildSvg(
+  String source,
+  double? width,
+  double? height, {
+  Color? color,
+  double? margin,
+}) {
   var widget = Container(
     width: width,
     height: height,
@@ -388,8 +535,13 @@ Widget buildMock(double? width, double? height) {
   return GestureDetector(onLongPress: () {}, child: widget);
 }
 
-Widget buildError(BuildContext context, double? width, double? height,
-    {List<LongPressMenuItem>? longPressMenuItems, VoidCallback? onReload}) {
+Widget buildError(
+  BuildContext context,
+  double? width,
+  double? height, {
+  List<LongPressMenuItem>? longPressMenuItems,
+  VoidCallback? onReload,
+}) {
   double? size;
   if (width != null && height != null) {
     size = width < height ? width : height;
@@ -398,11 +550,7 @@ Widget buildError(BuildContext context, double? width, double? height,
     width: width,
     height: height,
     child: Center(
-      child: Icon(
-        Icons.error_outline,
-        size: size,
-        color: Colors.grey,
-      ),
+      child: Icon(Icons.error_outline, size: size, color: Colors.grey),
     ),
   );
   if (onReload != null ||
@@ -441,8 +589,12 @@ Widget buildError(BuildContext context, double? width, double? height,
   return error;
 }
 
-Widget buildLoading(BuildContext context, double? width, double? height,
-    {List<LongPressMenuItem>? longPressMenuItems}) {
+Widget buildLoading(
+  BuildContext context,
+  double? width,
+  double? height, {
+  List<LongPressMenuItem>? longPressMenuItems,
+}) {
   double? size;
   if (width != null && height != null) {
     size = width < height ? width : height;
@@ -480,20 +632,37 @@ Widget buildLoading(BuildContext context, double? width, double? height,
 }
 
 Widget buildFile(
-    BuildContext context, String file, double? width, double? height,
-    {BoxFit fit = BoxFit.cover, List<LongPressMenuItem>? longPressMenuItems,
-    VoidCallback? onReload}) {
-  var image = Image(
-    image: FileImage(File(file)),
-    width: width,
-    height: height,
-    errorBuilder: (a, b, c) {
-      debugPrient("$b");
-      debugPrient("$c");
-      return buildError(context, width, height, onReload: onReload);
-    },
-    fit: fit,
-  );
+  BuildContext context,
+  String file,
+  double? width,
+  double? height, {
+  BoxFit fit = BoxFit.cover,
+  List<LongPressMenuItem>? longPressMenuItems,
+  (int, String)? page,
+  VoidCallback? onReload,
+}) {
+  Widget error(BuildContext _, Object exception, StackTrace? stack) {
+    debugPrient("$exception");
+    debugPrient("$stack");
+    return buildError(context, width, height, onReload: onReload);
+  }
+
+  final image =
+      page != null
+          ? ReaderPageImage(
+            image: PageImageProvider(page.$1, page.$2, path: file),
+            fit: fit,
+            width: width,
+            height: height,
+            errorBuilder: error,
+          )
+          : Image(
+            image: FileImage(File(file)),
+            width: width,
+            height: height,
+            errorBuilder: error,
+            fit: fit,
+          );
   return GestureDetector(
     onLongPress: () async {
       String? choose = await chooseListDialog(
@@ -501,24 +670,16 @@ Widget buildFile(
         title: '请选择',
         values: [
           '预览图片',
-          ...Platform.isAndroid || Platform.isIOS
-              ? [
-                  '保存图片到相册',
-                ]
-              : [],
-          ...!Platform.isIOS
-              ? [
-                  '保存图片到文件',
-                ]
-              : [],
+          ...Platform.isAndroid || Platform.isIOS ? ['保存图片到相册'] : [],
+          ...!Platform.isIOS ? ['保存图片到文件'] : [],
           ...longPressMenuItems?.map((e) => e.title) ?? [],
         ],
       );
       switch (choose) {
         case '预览图片':
-          Navigator.of(context).push(AppPageRoute(
-            builder: (context) => FilePhotoViewScreen(file),
-          ));
+          Navigator.of(
+            context,
+          ).push(AppPageRoute(builder: (context) => FilePhotoViewScreen(file)));
           break;
         case '保存图片到相册':
           saveImageFileToGallery(context, file);

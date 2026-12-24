@@ -95,8 +95,8 @@ class _HotGlassClusterState extends State<HotGlassCluster>
     );
     _press = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 240),
-      reverseDuration: const Duration(milliseconds: 340),
+      duration: const Duration(milliseconds: 145),
+      reverseDuration: const Duration(milliseconds: 270),
     );
   }
 
@@ -122,7 +122,7 @@ class _HotGlassClusterState extends State<HotGlassCluster>
     if (!widget.interactive) return;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     if (reduceMotion) {
-      _press.value = pressed ? 1 : 0;
+      _press.value = 0;
       return;
     }
     if (pressed) {
@@ -133,7 +133,7 @@ class _HotGlassClusterState extends State<HotGlassCluster>
   }
 
   void _trackPointer(PointerEvent event, {bool includeVelocity = true}) {
-    if (!widget.interactive) return;
+    if (!widget.interactive || MediaQuery.disableAnimationsOf(context)) return;
     final renderObject =
         _surfaceKey.currentContext?.findRenderObject() as RenderBox?;
     if (renderObject == null || !renderObject.hasSize) return;
@@ -214,7 +214,7 @@ class _HotGlassClusterState extends State<HotGlassCluster>
       ..setFloat(14, light.dy);
   }
 
-  void _configureBackdrop(ui.FragmentShader shader) {
+  void _configureBackdrop(ui.FragmentShader shader, bool dark, double density) {
     // Slots 0–1 are supplied by Impeller and 2–5 by the render box at paint time.
     _setRadii(shader, 6);
     shader
@@ -224,7 +224,9 @@ class _HotGlassClusterState extends State<HotGlassCluster>
       ..setFloat(14, _press.value)
       ..setFloat(15, _pointer.dx)
       ..setFloat(16, _pointer.dy)
-      ..setFloat(17, _velocity);
+      ..setFloat(17, _velocity)
+      ..setFloat(18, dark ? 1 : 0)
+      ..setFloat(19, density);
   }
 
   Widget _materialSurface() {
@@ -259,7 +261,7 @@ class _HotGlassClusterState extends State<HotGlassCluster>
             ? widget.activeDarkTintAlpha ?? widget.activeTintAlpha ?? 0.11
             : widget.activeTintAlpha ?? 0.07;
     final activeAlpha = appearance.resolveActiveTintAlpha(
-      componentBaseAlpha,
+      componentBaseAlpha + widget.luminanceBias,
       highContrast: highContrast,
     );
     final overlay = baseColor.withValues(
@@ -282,7 +284,9 @@ class _HotGlassClusterState extends State<HotGlassCluster>
         child: widget.child,
       ),
     );
-    if (backdrop != null) _configureBackdrop(backdrop);
+    if (backdrop != null) {
+      _configureBackdrop(backdrop, dark, 1 - appearance.glassTransmission);
+    }
 
     return Listener(
       key: _surfaceKey,
@@ -324,7 +328,9 @@ class _HotGlassClusterState extends State<HotGlassCluster>
       ValueListenableBuilder<SurfaceAppearance>(
         valueListenable: surfaceAppearance,
         builder: (context, appearance, _) {
-          if (!appearance.isLiquidGlass) return _materialSurface();
+          if (!appearance.isLiquidGlass || MediaQuery.highContrastOf(context)) {
+            return _materialSurface();
+          }
           final program = _ensureProgram();
           return AnimatedBuilder(
             animation: Listenable.merge([_press, _motion]),
@@ -426,8 +432,8 @@ class _GlassShadow extends CustomPainter {
     );
     canvas.drawShadow(
       path,
-      Colors.black.withValues(alpha: dark ? .55 : .30),
-      7,
+      Colors.black.withValues(alpha: dark ? .42 : .21),
+      6,
       true,
     );
     canvas.restore();

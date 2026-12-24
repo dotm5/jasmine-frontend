@@ -4,6 +4,49 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
+// Android supplies normalised progress but no release velocity on this SDK.
+// Smooth adjacent events, forget stale motion after a hold and project only
+// towards the system-selected endpoint. Never infer a pop from speed alone.
+class BackRelease {
+  final Stopwatch _clock = Stopwatch();
+  double _last = 0;
+  double _speed = 0;
+
+  void start(double progress) {
+    _last = progress;
+    _speed = 0;
+    _clock
+      ..reset()
+      ..start();
+  }
+
+  void sample(double progress) {
+    final ms = _clock.elapsedMicroseconds / 1000;
+    _clock.reset();
+    final delta = progress - _last;
+    _last = progress;
+    _speed =
+        ms > 96
+            ? 0
+            : .35 * _speed +
+                .65 * (delta * 1000 / math.max(ms, 8)).clamp(-12.0, 12.0);
+  }
+
+  SpringSimulation spring(double from, double to, {bool normalized = false}) {
+    final delta = to - from;
+    final velocity = _clock.elapsedMilliseconds > 96 ? 0.0 : _speed;
+    // Below the critical approach speed the curve cannot overshoot.
+    final v = delta.abs() < .001 ? 0.0 : (velocity / delta).clamp(0.0, 22.0);
+    return SpringSimulation(
+      const SpringDescription(mass: 1, stiffness: 1024, damping: 64),
+      normalized ? 0 : from,
+      normalized ? 1 : to,
+      normalized ? v : v * delta,
+      tolerance: const Tolerance(distance: .001, velocity: .01),
+    );
+  }
+}
+
 const readerRouteSettings = RouteSettings(name: '/reader');
 
 /// Allows restoring a canceled preview even if an incoming route covers it.
@@ -35,7 +78,12 @@ class ExpressivePageTransitionsBuilder extends PageTransitionsBuilder {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    return _BackTransition(route: route, animation: animation, child: child);
+    return _BackTransition(
+      route: route,
+      animation: animation,
+      covering: secondaryAnimation,
+      child: child,
+    );
   }
 }
 
@@ -43,11 +91,13 @@ class _BackTransition extends StatefulWidget {
   const _BackTransition({
     required this.route,
     required this.animation,
+    required this.covering,
     required this.child,
   });
 
   final PageRoute<dynamic> route;
   final Animation<double> animation;
+  final Animation<double> covering;
   final Widget child;
 
   @override
@@ -65,6 +115,7 @@ class _BackTransitionState extends State<_BackTransition>
   int _generation = 0;
   Offset _origin = Offset.zero;
   double _dy = 0;
+  final _release = BackRelease();
   SwipeEdge _edge = SwipeEdge.left;
   NavigatorState? _navigator;
 
@@ -110,10 +161,11 @@ class _BackTransitionState extends State<_BackTransition>
     _base = restarting ? _progress : 0;
     _active = true;
     _committing = false;
-    _origin = event.touchOffset!;
+    if (!restarting || event.swipeEdge != _edge) _dy = 0;
+    _origin = event.touchOffset! - Offset(0, _dy);
     _edge = event.swipeEdge;
-    _dy = 0;
     _progress = _base + (1 - _base) * event.progress;
+    _release.start(_progress);
     _navigator = widget.route.navigator;
     // A non-completed route exposes the previous route's retained subtree.
     if (restarting) {
@@ -131,6 +183,7 @@ class _BackTransitionState extends State<_BackTransition>
   void handleUpdateBackGestureProgress(PredictiveBackEvent event) {
     if (!mounted || !_active || _settle.isAnimating) return;
     _progress = _base + (1 - _base) * event.progress;
+    _release.sample(_progress);
     _dy = (event.touchOffset?.dy ?? _origin.dy) - _origin.dy;
     widget.route.handleUpdateBackGestureProgress(progress: _routeProgress);
     setState(() {});
@@ -159,13 +212,7 @@ class _BackTransitionState extends State<_BackTransition>
     // Critically damped: continuous recovery without bouncing the comic canvas.
     _settle
         .animateWith(
-          SpringSimulation(
-            const SpringDescription(mass: 1, stiffness: 900, damping: 60),
-            0,
-            1,
-            0,
-            tolerance: const Tolerance(distance: .001, velocity: .01),
-          ),
+          _release.spring(_from, _committing ? 1 : 0, normalized: true),
         )
         .whenCompleteOrCancel(() {
           if (mounted && _active && generation == _generation) _complete();
@@ -226,7 +273,7 @@ class _BackTransitionState extends State<_BackTransition>
   Widget build(BuildContext context) {
     final reader = widget.route.settings.name == readerRouteSettings.name;
     return AnimatedBuilder(
-      animation: widget.animation,
+      animation: Listenable.merge([widget.animation, widget.covering]),
       child: RepaintBoundary(child: widget.child),
       builder: (context, child) {
         final reduce = _reduceMotion;
@@ -235,10 +282,16 @@ class _BackTransitionState extends State<_BackTransition>
             reduce || _active
                 ? 1.0
                 : Curves.easeOutCubic.transform(widget.animation.value);
+        final revealing =
+            !_active &&
+            !reduce &&
+            widget.route.navigator?.userGestureInProgress == true;
+        final depth = revealing ? widget.covering.value.clamp(0.0, 1.0) : 0.0;
         return BackGestureSurface(
           progress: progress,
           edge: _edge,
-          verticalDrag: _dy,
+          verticalDrag: _dy * (_committing ? 1 - _settle.value : 1),
+          depth: depth,
           restrained: reader,
           opacity:
               _active
@@ -262,6 +315,7 @@ class BackGestureSurface extends StatelessWidget {
     this.edge = SwipeEdge.left,
     this.verticalDrag = 0,
     this.restrained = false,
+    this.depth = 0,
     this.opacity = 1,
     this.entryOffset = 0,
     this.ignorePointer = false,
@@ -272,6 +326,7 @@ class BackGestureSurface extends StatelessWidget {
   final SwipeEdge edge;
   final double verticalDrag;
   final bool restrained;
+  final double depth;
   final double opacity;
   final double entryOffset;
   final bool ignorePointer;
@@ -280,7 +335,8 @@ class BackGestureSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final p = Curves.easeOutCubic.transform(progress.clamp(0.0, 1.0));
+    final p = const Cubic(.1, .1, 0, 1).transform(progress.clamp(0.0, 1.0));
+    final under = 1 - const Cubic(.1, .1, 0, 1).transform(1 - depth);
     final shrink = restrained ? .04 : .1;
     final xLimit = math.max(0.0, size.width * shrink / 2 - 8);
     final yLimit = math.max(0.0, size.height * shrink / 2 - 8);
@@ -294,12 +350,46 @@ class BackGestureSurface extends StatelessWidget {
         y,
       ),
       child: Transform.scale(
-        scale: 1 - shrink * p,
+        scale: 1 - shrink * p + shrink * under,
         child: ClipRRect(
           borderRadius: BorderRadius.circular((restrained ? 16 : 28) * p),
           child: Opacity(
             opacity: opacity.clamp(0.0, 1.0),
-            child: IgnorePointer(ignoring: ignorePointer, child: child),
+            child: IgnorePointer(
+              ignoring: ignorePointer || depth > 0,
+              // A foreground decoration hit-tests even at alpha zero.
+              // Keep the inactive route transparent to retained content.
+              child: Stack(
+                fit: StackFit.passthrough,
+                children: [
+                  child,
+                  if (under > 0 || p > 0)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.scrim.withValues(alpha: .14 * under),
+                            border:
+                                p > 0
+                                    ? Border.all(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .outlineVariant
+                                          .withValues(alpha: .6 * p),
+                                    )
+                                    : null,
+                            borderRadius: BorderRadius.circular(
+                              (restrained ? 16 : 28) * p,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
       ),

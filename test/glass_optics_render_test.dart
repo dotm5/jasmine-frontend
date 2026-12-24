@@ -25,7 +25,7 @@ void main() {
       );
       final picture = scene.endRecording();
       final texture = await picture.toImage(240, 160);
-      for (final dispersion in [0.0, 2.2]) {
+      for (final (dispersion, dark) in [(0.0, 0.0), (2.2, 0.0), (2.2, 1.0)]) {
         final shader = program.fragmentShader();
         final values = <double>[
           240,
@@ -46,6 +46,8 @@ void main() {
           .5,
           .5,
           0,
+          dark,
+          .58,
         ];
         for (var i = 0; i < values.length; i++) {
           shader.setFloat(i, values[i]);
@@ -67,9 +69,14 @@ void main() {
           channel(33, 2) - channel(33, 0),
           dispersion == 0 ? equals(0) : greaterThan(1),
         );
-        for (var i = 0; i < 4; i++) {
-          expect(channel(72, i), 255);
+        for (var i = 0; i < 3; i++) {
+          expect(
+            channel(72, i),
+            dark == 0 ? equals(255) : lessThan(150),
+            reason: 'Bright artwork under light labels is attenuated locally',
+          );
         }
+        expect(channel(72, 3), 255);
         image.dispose();
         result.dispose();
         shader.dispose();

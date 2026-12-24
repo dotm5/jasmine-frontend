@@ -12,6 +12,17 @@
 前端构建严格使用 gitlink 指定的后端提交，不跟随移动的 `main`。已有 Release 不覆盖；
 重新发布请使用新提交或新标签。
 
+## 阅读功能检查
+
+在原生后端仓库内运行 `python scripts/ci_android.py --host-only` 会生成
+`target/debug/examples/bridge_stdio_fixture` 和同一版本的宿主动态库。前端集成测试
+使用 `JASMINE_TEST_BRIDGE_BINARY` 指定该测试程序，并在相邻的 `debug` 目录加载动态库。
+Windows 对应 `bridge_stdio_fixture.exe` 和 `rust.dll`，Linux 对应 `librust.so`。
+
+`flutter test tool_tests --no-pub` 会验证 OpenCC 双向词组转换、原图到增强帧的切换、
+缓存键、源文件保留和多帧图片。发布时另行检查 APK 中两组读取和释放函数的导出。
+完整的背景折射效果和 Android 返回手势仍需在支持相应功能的设备上体验。
+
 ## 发布内容
 
 公开前端 Release 附带 ARM64 APK、`SHA256SUMS.txt`、`build-manifest.json` 和 `licenses.zip`。

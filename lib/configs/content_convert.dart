@@ -1,19 +1,16 @@
 /// 内容繁简体转换 (仅影响显示)
 
 import 'dart:ffi';
-import 'dart:io';
+import 'dart:isolate';
 
 import 'package:event/event.dart';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/material.dart';
 import '../basic/commons.dart';
 import '../basic/methods.dart';
+import 'reader_native.dart';
 
-enum ContentConvertMode {
-  off,
-  s2t,
-  t2s,
-}
+enum ContentConvertMode { off, s2t, t2s }
 
 const _propertyName = "contentConvertMode";
 ContentConvertMode _mode = ContentConvertMode.off;
@@ -25,13 +22,25 @@ final contentConvertEvent = Event<EventArgs>();
 
 Future<void> initContentConvert() async {
   final value = await methods.loadProperty(_propertyName);
-  await _applyMode(ContentConvertMode.values.firstWhere(
-    (e) => e.name == value,
-    orElse: () => ContentConvertMode.off,
-  ));
+  await _applyMode(
+    ContentConvertMode.values.firstWhere(
+      (e) => e.name == value,
+      orElse: () => ContentConvertMode.off,
+    ),
+  );
 }
 
 Future<void> _applyMode(ContentConvertMode mode) async {
+  if (mode != ContentConvertMode.off && supportsContentConversion) {
+    // Unpack the shared native dictionary off the rendering thread.
+    try {
+      await Isolate.run(() {
+        _openZhFfi()?.convert(mode.name, '漢字');
+      });
+    } catch (e) {
+      debugPrint('OpenCC warmup skipped: $e');
+    }
+  }
   _mode = mode;
   _cache.clear();
 }
@@ -42,15 +51,7 @@ _ZhFfi? _openZhFfi() {
   }
   _zhFfiTried = true;
   try {
-    final os = Platform.operatingSystem;
-    final DynamicLibrary lib;
-    if (os == 'android' || os == 'ohos') {
-      lib = DynamicLibrary.open('librust.so');
-    } else if (os == 'ios' || os == 'macos') {
-      lib = DynamicLibrary.process();
-    } else {
-      lib = DynamicLibrary.executable();
-    }
+    final lib = openReaderLibrary();
     _zhFfi = _ZhFfi(
       lib.lookupFunction<_ConvertNative, _ConvertDart>('convert_zh_ffi'),
       lib.lookupFunction<_FreeNative, _FreeDart>('free_str_ffi'),
@@ -66,7 +67,7 @@ bool get supportsContentConversion => _openZhFfi() != null;
 
 /// 仅用于展示, 不要用于复制/编辑/保存/上传
 String ccConvert(String raw) {
-  if (_mode == ContentConvertMode.off || raw.isEmpty) {
+  if (_mode == ContentConvertMode.off || raw.isEmpty || raw.contains('\x00')) {
     return raw;
   }
   final cached = _cache[raw];
@@ -79,10 +80,10 @@ String ccConvert(String raw) {
   }
   try {
     final converted = ffi.convert(_mode.name, raw);
-    if (_cache.length > 4000) {
-      _cache.clear();
+    if (raw.length <= 1024) {
+      if (_cache.length >= 2048) _cache.remove(_cache.keys.first);
+      _cache[raw] = converted;
     }
-    _cache[raw] = converted;
     return converted;
   } catch (e) {
     debugPrint('content convert failed: $e');
@@ -115,8 +116,8 @@ class _ZhFfi {
         _free(out);
       }
     } finally {
-      calloc.free(modePtr);
-      calloc.free(textPtr);
+      malloc.free(modePtr);
+      malloc.free(textPtr);
     }
   }
 }
@@ -238,7 +239,7 @@ Widget contentConvertSetting() {
             await methods.saveProperty(_propertyName, mode.name);
             await _applyMode(mode);
             contentConvertEvent.broadcast();
-            setState(() {});
+            if (context.mounted) setState(() {});
           }
         },
       );

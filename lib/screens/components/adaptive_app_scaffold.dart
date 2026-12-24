@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../configs/surface_appearance.dart';
 import 'hot_glass.dart';
@@ -35,7 +36,7 @@ class AdaptiveAppScaffold extends StatelessWidget {
             final scheme = Theme.of(context).colorScheme;
             return Scaffold(
               extendBody: appearance.isLiquidGlass,
-              backgroundColor: scheme.surfaceContainer,
+              backgroundColor: scheme.surface,
               body: SafeArea(
                 top: false,
                 bottom: false,
@@ -119,30 +120,125 @@ class AdaptiveAppScaffold extends StatelessWidget {
                           key: const ValueKey('adaptive-navigation-glass'),
                           borderRadius: BorderRadius.circular(36),
                           activeTintAlpha: .11,
-                          activeDarkTintAlpha: .5,
+                          activeDarkTintAlpha: .21,
                           morphStrength: 0.3,
                           refraction: 10,
                           dispersion: 1.8,
-                          child: NavigationBar(
-                            key: const ValueKey('adaptive-navigation-bar'),
-                            backgroundColor: Colors.transparent,
-                            surfaceTintColor: Colors.transparent,
-                            shadowColor: Colors.transparent,
-                            elevation: 0,
-                            selectedIndex: selectedIndex,
-                            onDestinationSelected: onDestinationSelected,
-                            destinations: destinations,
+                          child: _DestinationStrip(
+                            glass: true,
+                            selected: selectedIndex,
+                            onSelected: onDestinationSelected,
+                            items: destinations,
                           ),
                         ),
                       )
-                      : NavigationBar(
-                        key: const ValueKey('adaptive-navigation-bar'),
-                        selectedIndex: selectedIndex,
-                        onDestinationSelected: onDestinationSelected,
-                        destinations: destinations,
+                      : _DestinationStrip(
+                        glass: false,
+                        selected: selectedIndex,
+                        onSelected: onDestinationSelected,
+                        items: destinations,
                       ),
             );
           },
         ),
   );
+}
+
+/// Slide across destinations to preview, then release to switch. Only the
+/// navigation strip participates so galleries and Android own their gestures.
+class _DestinationStrip extends StatefulWidget {
+  const _DestinationStrip({
+    required this.glass,
+    required this.selected,
+    required this.onSelected,
+    required this.items,
+  });
+  final bool glass;
+  final int selected;
+  final ValueChanged<int> onSelected;
+  final List<NavigationDestination> items;
+
+  @override
+  State<_DestinationStrip> createState() => _DestinationStripState();
+}
+
+class _DestinationStripState extends State<_DestinationStrip> {
+  int? _preview;
+  bool _aborted = false;
+
+  void _select(int index) {
+    if (index != widget.selected) HapticFeedback.selectionClick();
+    widget.onSelected(index);
+  }
+
+  void _reset() {
+    if (_preview != null) setState(() => _preview = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final count = widget.items.length;
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        void track(Offset point) {
+          final height = context.size?.height ?? 80;
+          _aborted =
+              point.dy < -20 ||
+              point.dy > height + 20 ||
+              point.dx < 0 ||
+              point.dx > bounds.maxWidth;
+          if (_aborted) {
+            _reset();
+            return;
+          }
+          final i = (point.dx * count / bounds.maxWidth).floor().clamp(
+            0,
+            count - 1,
+          );
+          final tab = rtl ? count - i - 1 : i;
+          if (tab != _preview) setState(() => _preview = tab);
+        }
+
+        return Listener(
+          // DragGestureRecognizer may send an end event for a cancelled drag.
+          onPointerCancel: (_) {
+            _aborted = true;
+            _reset();
+          },
+          child: GestureDetector(
+            excludeFromSemantics: true,
+            onHorizontalDragStart: (d) => track(d.localPosition),
+            onHorizontalDragUpdate: (d) => track(d.localPosition),
+            onHorizontalDragCancel: _reset,
+            onHorizontalDragEnd: (d) {
+              final target = _preview;
+              _reset();
+              if (!_aborted && target != null && target != widget.selected) {
+                _select(target);
+              }
+            },
+            child: NavigationBar(
+              key: const ValueKey('adaptive-navigation-bar'),
+              animationDuration:
+                  reduce
+                      ? Duration.zero
+                      : Duration(milliseconds: _preview == null ? 260 : 125),
+              backgroundColor: widget.glass ? Colors.transparent : null,
+              surfaceTintColor: Colors.transparent,
+              shadowColor: Colors.transparent,
+              indicatorColor:
+                  widget.glass ? colors.primary.withValues(alpha: .19) : null,
+              elevation: 0,
+              selectedIndex: _preview ?? widget.selected,
+              onDestinationSelected: _select,
+              destinations: widget.items,
+            ),
+          ),
+        );
+      },
+    );
+  }
 }

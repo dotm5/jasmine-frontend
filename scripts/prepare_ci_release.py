@@ -79,7 +79,7 @@ def main():
         "signingCertificateSha256": certificate, "flutter": "3.29.3",
         "ndk": backend["build"]["ndk"], "rust": backend["build"]["rust"],
         "workflowRun": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
-        "checks": {"flutterTests": "passed", "backendTests": "passed", "typedApiCoverage": coverage,
+        "checks": {"flutterTests": "passed", "backendTests": "passed", "readerFfiTests": "passed", "typedApiCoverage": coverage,
                    "signature": "passed", "zipAlignment16KiB": "passed", "adaptiveManifest": "passed"},
         "binaryVerification": binary_report,
         "deviceValidation": "pending", "liveApiValidation": "not run in CI",
@@ -89,11 +89,11 @@ def main():
     (output / "SHA256SUMS.txt").write_text("".join(f"{sha256(output / item)}  {item}\n" for item in files), encoding="utf-8")
     (output / "release-notes.md").write_text(
         "## Jasmine Android ARM64\n\n"
-        "- 对齐上游 v1.8.2 登录协议和账号字段，兼容旧版数据。旧版升级后如仍无法登录，请在网络设置中刷新或更换分流。\n"
-        "- 液态玻璃使用超椭圆轮廓、边缘折射、色散和菲涅尔反射。完整光效需要 Impeller 支持。\n"
-        "- 同步上游 32 个提交，保留独立后端、分流设置和液态玻璃。此版为 Android 版本码 57。\n"
-        "- 新增阅读留白与滚轮控制、评论过滤、收藏夹 XLSX 导出、下载排序及进度通知。\n"
-        "- 独立后端没有上游图片超分和繁简转换模块，本版不显示这两个入口。\n"
+        "- Android 版本码 58。基于上游 v1.8.2，保留独立后端和原有账号数据。\n"
+        "- 阅读设置新增 CPU 图片增强，支持 Anime4K、ArtCNN、ACNet、FSR1 和 Lanczos-3。先显示原图，动图或超限页面跳过增强，下载文件保持原样。\n"
+        "- 设置中可启用 OpenCC 离线繁简转换，仅改变内容显示。两项功能默认关闭。\n"
+        "- 新安装默认使用 Material 3。液态玻璃可在外观中选择，改进背景明暗适配、折射和反光，完整光效需要 Impeller 支持。\n"
+        "- 支持在底部导航栏横滑预览、松手切换。Android 预测式返回增加前后页联动和速度响应。\n"
         "- 自动执行前后端测试、合成 API 集成测试、签名及包体检查后发布。\n\n"
         "同包名、同签名，可覆盖安装；请保留应用数据。CI 使用本地合成数据，不代表真实服务或实机已通过。\n\n"
         f"前端：`{source_sha}`\n\n后端：`{backend_sha}`\n\n"

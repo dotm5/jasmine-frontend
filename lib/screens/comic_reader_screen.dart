@@ -123,7 +123,7 @@ class _ComicReaderScreenState extends State<ComicReaderScreen> {
         final chapter = snapshot.requireData;
         if (chapter.images.isEmpty) {
           return Scaffold(
-            appBar: AppBar(title: Text(chapter.name)),
+            appBar: AppBar(title: CcText(chapter.name)),
             body: Center(
               child: SingleChildScrollView(
                 child: ReadingEmptyState(
@@ -1060,7 +1060,7 @@ class _EpChooserState extends State<_EpChooser> {
               widget.onChangeEp(e.id, false);
             },
             textColor: Colors.white,
-            child: Text(e.sort + (e.name == "" ? "" : (" - ${e.name}"))),
+            child: CcText(e.sort + (e.name == "" ? "" : (" - ${e.name}"))),
           ),
         );
       }),
@@ -1704,7 +1704,7 @@ class _ComicReaderGalleryState extends _ComicReaderState {
                   verticalReader: widget.readerDirection ==
                       ReaderDirection.topToBottom,
                 ),
-                child: Image(
+                child: ReaderPageImage(
                 key: ValueKey(
                   'image_${widget.chapter.id}_${widget.chapter.images[index]}_$reloadKey',
                 ),
@@ -2178,7 +2178,7 @@ class _TwoPageGalleryReaderState extends _ComicReaderState {
                   Expanded(
                     child: Align(
                       alignment: Alignment.centerRight,
-                      child: Image(
+                      child: ReaderPageImage(
                         key:
                             leftIndex >= 0
                                 ? ValueKey(_imageProviderKeys[leftIndex])
@@ -2213,7 +2213,7 @@ class _TwoPageGalleryReaderState extends _ComicReaderState {
                   Expanded(
                     child: Align(
                       alignment: Alignment.centerLeft,
-                      child: Image(
+                      child: ReaderPageImage(
                         key:
                             rightIndex >= 0
                                 ? ValueKey(_imageProviderKeys[rightIndex])

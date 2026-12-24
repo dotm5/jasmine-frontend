@@ -21,12 +21,23 @@ vec3 glassField(vec2 p, vec2 halfSize, vec4 radii, float morph) {
   float norm = pow(powers.x + powers.y, 1.0 / n);
   vec2 gradient = pow(unit / norm, vec2(n - 1.0));
   float invLen = 1.0 / max(length(gradient), 0.0001);
-  return vec3(sign(p) * gradient * invLen, (scale * norm - radius) * invLen);
+  // Project once along the implicit normal and re-evaluate the residual.
+  // This keeps the bevel width even through the shoulder of a quartic corner.
+  vec2 outward = gradient * invLen;
+  float distance = (scale * norm - radius) * invLen;
+  if (distance > -16.0 && distance < 1.0) {
+    vec2 hit = max((q - distance * outward) / radius, vec2(0.0));
+    vec2 slope = pow(hit, vec2(n - 1.0));
+    distance += (dot(hit, slope) - 1.0) * radius / max(n * dot(slope, outward), 0.001);
+    outward = slope / max(length(slope), 0.001);
+  }
+  return vec3(sign(p) * outward, distance);
 }
 
-// Circular bevel cross-section, flat at its inner tangent.
+// Elliptical shoulder. Pressure broadens the tangent, lowering the crown.
 vec3 glassNormal(vec3 field, vec2 halfSize, float press) {
-  float width = min(11.0 + 2.0 * press, 0.48 * min(halfSize.x, halfSize.y));
-  float slope = clamp(1.0 + field.z / max(width, 0.001), 0.0, 0.999);
-  return vec3(field.xy * slope, sqrt(max(1.0 - slope * slope, 0.0)));
+  float width = min(12.0 + 2.5 * press, 0.48 * min(halfSize.x, halfSize.y));
+  float s = clamp(1.0 + field.z / max(width, 0.001), 0.0, 0.999);
+  vec2 slope = normalize(vec2(s * (0.90 - 0.22 * press), sqrt(1.0 - s * s)));
+  return vec3(field.xy * slope.x, slope.y);
 }

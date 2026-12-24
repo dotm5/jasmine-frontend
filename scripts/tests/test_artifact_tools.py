@@ -24,12 +24,14 @@ def elf_fixture(alignment=16384, exports=True):
     struct.pack_into("<QQ", data, 32, 64, 0x100)
     struct.pack_into("<HHHHH", data, 54, 56, 1, 64, 3, 2)
     struct.pack_into("<IIQQQQQQ", data, 64, 1, 5, 0x4000, 0x4000, 0, 16, 16, alignment)
-    names = b"\0Java_opensource_jenny_Jni_init\0Java_opensource_jenny_Jni_invoke\0"
+    symbols = [b"Java_opensource_jenny_Jni_init", b"Java_opensource_jenny_Jni_invoke",
+               b"convert_zh_ffi", b"free_str_ffi", b"upscale_page_rgba_ffi", b"free_page_bytes_ffi"]
+    names = b"\0" + b"\0".join(symbols) + b"\0"
     data[0x400:0x400 + len(names)] = names
-    struct.pack_into("<IIQQQQIIQQ", data, 0x140, 0, 11, 0, 0, 0x300, 72, 2, 0, 8, 24)
+    struct.pack_into("<IIQQQQIIQQ", data, 0x140, 0, 11, 0, 0, 0x300, (len(symbols) + 1) * 24, 2, 0, 8, 24)
     struct.pack_into("<IIQQQQIIQQ", data, 0x180, 0, 3, 0, 0, 0x400, len(names), 0, 0, 1, 0)
     if exports:
-        for index, name in enumerate([1, names.index(b"Java_", 2)], 1):
+        for index, name in enumerate([names.index(symbol) for symbol in symbols], 1):
             struct.pack_into("<IBBHQQ", data, 0x300 + 24 * index, name, 0x12, 0, 1, 0x4000, 4)
     return bytes(data)
 
