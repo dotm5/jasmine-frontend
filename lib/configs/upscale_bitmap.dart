@@ -124,6 +124,7 @@ Future<ui.Image?> enhancePage(
             'method': config.type.name,
             'param': config.param,
             'threads': config.threads,
+            'hardware': config.hardware,
           }),
           x * y * 4,
         );

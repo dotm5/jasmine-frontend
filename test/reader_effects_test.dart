@@ -3,11 +3,39 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jasmine/configs/image_upscale.dart';
+import 'package:jasmine/configs/page_acceleration.dart';
 import 'package:jasmine/configs/surface_appearance.dart';
 import 'package:jasmine/configs/upscale_bitmap.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('hardware report distinguishes HTP from GPU and rejected devices', () {
+    final result = <String, dynamic>{
+      'enabled': true,
+      'name': 'test',
+      'cpuUs': 29000,
+      'deviceUs': 980,
+      'psnr': 57.3,
+      'initMs': 430,
+      'lastPageUs': 86000,
+    };
+    expect(
+      accelerationSummary({...result, 'backend': 'QNN HTP'}),
+      contains('骁龙 NPU'),
+    );
+    final gpu = accelerationSummary({...result, 'backend': 'OpenCL'});
+    expect(gpu, contains('GPU · OpenCL'));
+    expect(gpu, isNot(contains('NPU')));
+    expect(gpu, contains('86.00 ms'));
+    final fallback = accelerationSummary({
+      'enabled': false,
+      'attempts': [
+        {'reason': 'quality'},
+      ],
+    });
+    expect(fallback, contains('当前使用 CPU'));
+    expect(fallback, contains('差异过大'));
+  });
   UpscaleConfig config(
     ImageUpscaleMode mode, {
     int factor = 2,
@@ -19,6 +47,7 @@ void main() {
     param: 's',
     factor: factor,
     threads: 1,
+    hardware: false,
     screenW: 1800,
     screenH: 1080,
   );

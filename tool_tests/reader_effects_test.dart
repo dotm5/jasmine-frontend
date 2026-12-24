@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:jasmine/configs/content_convert.dart';
 import 'package:jasmine/configs/image_upscale.dart';
+import 'package:jasmine/configs/page_acceleration.dart';
 import 'package:jasmine/configs/upscale_bitmap.dart';
 import 'package:jasmine/screens/components/images.dart';
 
@@ -32,6 +33,18 @@ void main() {
   tearDown(() {
     messenger.setMockMethodCallHandler(channel, null);
   });
+
+  test(
+    'desktop builds reject acceleration and release cached probe state',
+    () async {
+      final report = await readerAcceleration(1, action: 1);
+      expect(report['enabled'], isFalse);
+      expect(report['backend'], 'CPU');
+      expect(await readerAcceleration(1), report);
+      expect(await readerAcceleration(1, action: 2), isEmpty);
+    },
+    skip: bridge == null,
+  );
 
   test(
     'OpenCC display conversion uses the native dictionary in both directions',

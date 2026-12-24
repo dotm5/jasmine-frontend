@@ -40,7 +40,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--backend-sha", required=True)
+    parser.add_argument("--edition", choices=("cpu","snapdragon"), default="cpu")
     args = parser.parse_args()
+    accelerated = args.edition == "snapdragon"
     backend_sha = validate_revision(args.backend_sha)
     source_sha = validate_revision(os.environ["GITHUB_SHA"])
     actual_backend = subprocess.check_output(["git", "-C", str(ROOT / "native"), "rev-parse", "HEAD"], text=True).strip()
@@ -50,7 +52,7 @@ def main():
     contract = check_frontend((ROOT / "lib/basic/methods.dart").read_text("utf-8"), backend["contract"])
     require(not contract["missing"], "Missing backend methods")
     apk = ROOT / "build/app/outputs/flutter-apk/app-release.apk"
-    binary_report = verify(apk, bundle / backend["library"])
+    binary_report = verify(apk, bundle / backend["library"], snapdragon=accelerated)
     build_tools = Path(os.environ["ANDROID_HOME"]) / "build-tools/35.0.0"
     suffix = ".bat" if os.name == "nt" else ""
     signer = subprocess.check_output([str(build_tools / ("apksigner" + suffix)), "verify", "--print-certs", str(apk)], text=True)
@@ -59,20 +61,30 @@ def main():
     subprocess.run([str(build_tools / ("zipalign.exe" if os.name == "nt" else "zipalign")), "-c", "-P", "16", "4", str(apk)], check=True)
     manifest_xml = subprocess.check_output([str(build_tools / ("aapt.exe" if os.name == "nt" else "aapt")), "dump", "xmltree", str(apk), "AndroidManifest.xml"], text=True)
     check_packaged_manifest(manifest_xml)
+    if accelerated:
+        # Android defaults to extraction when the flag is omitted for legacy packaging.
+        extract = re.search(r"android:extractNativeLibs\([^\n]+", manifest_xml)
+        skel = binary_report["libraries"]["lib/arm64-v8a/libQnnHtpV75Skel.so"]
+        require("libcdsprpc.so" in manifest_xml and skel["zip_compressed"] and
+                (not extract or "0xffffffff" in extract[0]),
+                "DSP access or native library extraction is missing")
     output = ROOT / "dist"
     output.mkdir(exist_ok=True)
-    name = f"jasmine-local-{source_sha[:12]}-arm64.apk"
+    name = f"jasmine-local-{source_sha[:12]}-{args.edition}-arm64.apk"
     require(not (output / name).exists(), "Release APK already exists")
     shutil.copyfile(apk, output / name)
     notices = ("UPSTREAM-NOTICES.md", "upstream/jenny/README.md", "upstream/jmcomic-downloader/LICENSE")
     with zipfile.ZipFile(output / "licenses.zip", "w", zipfile.ZIP_DEFLATED) as archive:
         for relative in notices:
             archive.write(bundle / relative, relative)
+        if accelerated:
+            for item in sorted((ROOT/".tmp/snapdragon/assets/licenses").iterdir()):
+                archive.write(item, "snapdragon/"+item.name)
     coverage = json.loads((ROOT / ".tmp/api-coverage.json").read_text("utf-8"))
     require(coverage["runtime"]["active_success_envelopes"] > 0 and not coverage["dangling_bridge_calls"],
             "Typed runtime coverage is required before publishing")
     manifest = {
-        "schema": 1, "artifact": name, "sha256": sha256(output / name),
+        "schema": 1, "edition": args.edition, "artifact": name, "sha256": sha256(output / name),
         "size": (output / name).stat().st_size, "sourceRevision": source_sha,
         "backendRevision": backend_sha, "backendLibrarySha256": backend["library_sha256"],
         "packageId": "opensource.jasmine.local", "abi": "arm64-v8a",
@@ -84,18 +96,25 @@ def main():
         "binaryVerification": binary_report,
         "deviceValidation": "pending", "liveApiValidation": "not run in CI",
     }
-    (output / "build-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    files = (name, "build-manifest.json", "licenses.zip")
+    report = "snapdragon-manifest.json" if accelerated else "build-manifest.json"
+    (output / report).write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    files = [name, report, "licenses.zip"]
+    if accelerated:
+        cpu = json.loads((output / "build-manifest.json").read_text(encoding="utf-8"))
+        require(cpu["sourceRevision"] == source_sha and cpu["backendRevision"] == backend_sha and
+                cpu["edition"] == "cpu" and sha256(output/cpu["artifact"]) == cpu["sha256"],
+                "CPU and Snapdragon release must use the same revisions")
+        files.extend([cpu["artifact"], "build-manifest.json"])
     (output / "SHA256SUMS.txt").write_text("".join(f"{sha256(output / item)}  {item}\n" for item in files), encoding="utf-8")
     (output / "release-notes.md").write_text(
         "## Jasmine Android ARM64\n\n"
-        "- Android 版本码 58。基于上游 v1.8.2，保留独立后端和原有账号数据。\n"
-        "- 阅读设置新增 CPU 图片增强，支持 Anime4K、ArtCNN、ACNet、FSR1 和 Lanczos-3。先显示原图，动图或超限页面跳过增强，下载文件保持原样。\n"
-        "- 设置中可启用 OpenCC 离线繁简转换，仅改变内容显示。两项功能默认关闭。\n"
-        "- 新安装默认使用 Material 3。液态玻璃可在外观中选择，改进背景明暗适配、折射和反光，完整光效需要 Impeller 支持。\n"
-        "- 支持在底部导航栏横滑预览、松手切换。Android 预测式返回增加前后页联动和速度响应。\n"
-        "- 自动执行前后端测试、合成 API 集成测试、签名及包体检查后发布。\n\n"
-        "同包名、同签名，可覆盖安装；请保留应用数据。CI 使用本地合成数据，不代表真实服务或实机已通过。\n\n"
+        "Android 版本码 59。两个安装包共用签名、包名和应用数据，选择其中一个覆盖安装即可。\n\n"
+        "- **CPU** 通用精简版，保留五种增强算法，不附带高通运行库。\n"
+        "- **Snapdragon** 为骁龙 8 Gen 3（SM8650）适配 Hexagon V75，使用 ArtCNN C4F16 2× 和 QNN FP16。"
+        "启动后后台预热。加速器未通过画质与速度测试时依次尝试系统加速器、GPU 和 CPU。\n"
+        "- 在设置 → 阅读体验 → 图片超分中启用，骁龙版提供硬件检测和最近一页的处理时间。"
+        "全新配置下骁龙版优先增强宽度小于屏幕短边的页面，保留原有手动选择。动图及超限图片显示原图。\n"
+        "- 保留 OpenCC、液态玻璃、Material 3 和预测式返回。CI 检查两个包的签名、原生接口和库清单。\n\n"
         f"前端：`{source_sha}`\n\n后端：`{backend_sha}`\n\n"
         "附 APK、SHA256SUMS.txt、构建清单与来源许可。\n", encoding="utf-8")
     print(json.dumps({"artifact": name, "sha256": manifest["sha256"]}))

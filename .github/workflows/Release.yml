@@ -76,7 +76,15 @@ jobs:
           fi
           python scripts/check_api_contract_surface.py --runtime-report .tmp/api-runtime.json --out .tmp/api-coverage.json
           python scripts/check_backend_contract.py --bundle .tmp/backend-bundle
-      - name: Build signed APK
+      - name: Test Snapdragon reader settings with pinned backend
+        run: |
+          if ! flutter test --no-pub --dart-define=JASMINE_SNAPDRAGON=true tool_tests/reader_effects_test.dart --reporter expanded > .tmp/integration-htp.log 2>&1; then
+            echo "::error::Snapdragon reader integration failed."
+            exit 1
+          fi
+      - name: Prepare verified Snapdragon V75 runtime
+        run: python scripts/build_snapdragon.py
+      - name: Build and verify CPU and Snapdragon APKs
         env:
           ANDROID_SIGNING_KEY_BASE64: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 }}
           ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
@@ -89,8 +97,14 @@ jobs:
           printf '%s' "$ANDROID_SIGNING_KEY_BASE64" | base64 --decode > "$ANDROID_SIGNING_STORE_FILE"
           mkdir -p android/app/src/main/jniLibs/arm64-v8a
           cp .tmp/backend-bundle/jniLibs/arm64-v8a/librust.so android/app/src/main/jniLibs/arm64-v8a/
-          flutter build apk --release --no-pub --no-tree-shake-icons --target-platform android-arm64
-          python scripts/prepare_ci_release.py --bundle .tmp/backend-bundle --backend-sha "${{ steps.backend.outputs.sha }}"
+          for edition in cpu snapdragon; do
+            export JASMINE_SNAPDRAGON=false
+            if [[ "$edition" == snapdragon ]]; then export JASMINE_SNAPDRAGON=true; fi
+            flutter build apk --release --no-pub --no-tree-shake-icons --target-platform android-arm64 \
+              --dart-define=JASMINE_SNAPDRAGON="$JASMINE_SNAPDRAGON"
+            python scripts/prepare_ci_release.py --bundle .tmp/backend-bundle \
+              --backend-sha "${{ steps.backend.outputs.sha }}" --edition "$edition"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: android-release
@@ -98,6 +112,7 @@ jobs:
             dist/*.apk
             dist/SHA256SUMS.txt
             dist/build-manifest.json
+            dist/snapdragon-manifest.json
             dist/release-notes.md
             dist/licenses.zip
           if-no-files-found: error
@@ -134,5 +149,5 @@ jobs:
             echo "::error::Release already exists; assets are immutable. Use a new commit/tag."
             exit 1
           fi
-          gh release create "$tag" ./*.apk SHA256SUMS.txt build-manifest.json licenses.zip \
+          gh release create "$tag" ./*.apk SHA256SUMS.txt build-manifest.json snapdragon-manifest.json licenses.zip \
             --target "$COMMIT" --title "Jasmine $tag" --notes-file release-notes.md "${options[@]}"

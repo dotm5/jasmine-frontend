@@ -55,7 +55,13 @@ def inspect_elf(data):
     return {"machine": "AArch64", "load_segment_alignments": alignments}, exports
 
 
-def verify(apk, library):
+SNAPDRAGON_LIBS = {
+    "libjasmine_htp.so", "libQnnHtp.so", "libQnnHtpPrepare.so", "libQnnHtpV75Skel.so",
+    "libQnnHtpV75Stub.so", "libQnnSystem.so", "libQnnTFLiteDelegate.so", "libtensorflowlite_jni.so",
+}
+
+
+def verify(apk, library, snapdragon=False):
     expected = hashlib.sha256(library.read_bytes()).hexdigest()
     native_entry = "lib/arm64-v8a/librust.so"
     with zipfile.ZipFile(apk) as archive:
@@ -76,10 +82,25 @@ def verify(apk, library):
             material_icon_font_size >= MIN_COMPLETE_MATERIAL_ICON_FONT_SIZE,
             "MaterialIcons font was tree-shaken; release icons may render as missing-glyph boxes",
         )
+        packaged = {Path(n).name for n in native_files}
+        extras = {n for n in packaged if n.startswith(("libQnn", "libtensorflowlite", "libjasmine_htp"))}
+        require(extras == (SNAPDRAGON_LIBS if snapdragon else set()), "Wrong accelerator libraries for edition")
+        if snapdragon:
+            require("assets/licenses/qnn-2.34-NOTICE.txt" in names, "Missing Qualcomm notices")
         libraries = {}
         for name in native_files:
             data = archive.read(name)
-            report, exports = inspect_elf(data)
+            if Path(name).name == "libQnnHtpV75Skel.so":
+                # DSP object, never mapped as an Android ARM shared library.
+                require(hashlib.sha256(data).hexdigest() ==
+                        "4140ec7102c15d9b942ea575b83ede682dd5f0f1db4fdd5f65574c5d567f196c",
+                        "Unexpected V75 DSP binary")
+                report, exports = {"machine": "Hexagon V75"}, set()
+            else:
+                report, exports = inspect_elf(data)
+            if Path(name).name == "libjasmine_htp.so":
+                require({"jasmine_htp_open", "jasmine_htp_close", "jasmine_htp_vote",
+                         "jasmine_htp_run"} <= exports, "Missing HTP adapter exports")
             report["sha256"] = hashlib.sha256(data).hexdigest()
             report["size"] = len(data)
             report["zip_compressed"] = archive.getinfo(name).compress_type != zipfile.ZIP_STORED
@@ -87,7 +108,7 @@ def verify(apk, library):
                 require(report["sha256"] == expected, "Packaged JNI library differs from the supplied backend")
                 required_exports = {"Java_opensource_jenny_Jni_init", "Java_opensource_jenny_Jni_invoke"}
                 require(required_exports <= exports, "Missing JNI exports")
-                reading_exports = {"convert_zh_ffi", "free_str_ffi", "upscale_page_rgba_ffi", "free_page_bytes_ffi"}
+                reading_exports = {"convert_zh_ffi", "free_str_ffi", "upscale_page_rgba_ffi", "free_page_bytes_ffi", "reader_accelerator_ffi"}
                 require(reading_exports <= exports, "Missing reader FFI exports")
                 report["reader_exports"] = sorted(reading_exports)
                 report["jni_exports"] = sorted(required_exports)
@@ -106,8 +127,9 @@ def main():
     parser.add_argument("apk", type=Path)
     parser.add_argument("--library", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--snapdragon", action="store_true")
     args = parser.parse_args()
-    report = verify(args.apk, args.library)
+    report = verify(args.apk, args.library, snapdragon=args.snapdragon)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))

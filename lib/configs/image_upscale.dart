@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'reader_native.dart';
+import 'page_acceleration.dart';
 
 import '../basic/methods.dart';
 
@@ -13,6 +16,14 @@ ImageUpscaleType _type = ImageUpscaleType.anime4k;
 String _param = 's';
 int _factor = 2;
 int _threads = 1;
+bool _preferHardware = false;
+bool get _useHardware =>
+    snapdragonEdition &&
+    _preferHardware &&
+    _type == ImageUpscaleType.artcnn &&
+    _param == 'c4f16' &&
+    _factor == 2;
+
 int _notedW = 0;
 int _notedH = 0;
 final upscaleRevision = ValueNotifier<int>(0);
@@ -25,6 +36,7 @@ typedef UpscaleConfig =
       String param,
       int factor,
       int threads,
+      bool hardware,
       int screenW,
       int screenH,
     });
@@ -39,6 +51,7 @@ UpscaleConfig? get currentUpscale =>
           param: _param,
           factor: _factor,
           threads: _threads,
+          hardware: _useHardware,
           screenW: _notedW,
           screenH: _notedH,
         );
@@ -91,14 +104,29 @@ bool _hasUpscaleApi() {
 
 Future<void> initImageUpscale() async {
   if (!supportsImageUpscale) return;
-  final modeName = await _load('imageUpscaleMode', 'off');
+  _preferHardware =
+      snapdragonEdition &&
+      await _load('imageUpscaleHardware', 'auto') == 'auto';
+  final modeName = await _load(
+    'imageUpscaleMode',
+    _preferHardware ? 'screenWidth' : 'off',
+  );
   _mode = ImageUpscaleMode.values.firstWhere(
     (item) => item.name == modeName,
     orElse: () => ImageUpscaleMode.off,
   );
-  _threshold = (int.tryParse(await _load('imageUpscaleThreshold', '50')) ?? 50)
+  _threshold = (int.tryParse(
+            await _load(
+              'imageUpscaleThreshold',
+              _preferHardware ? '100' : '50',
+            ),
+          ) ??
+          50)
       .clamp(1, 100);
-  final typeName = await _load('imageUpscaleType', 'anime4k');
+  final typeName = await _load(
+    'imageUpscaleType',
+    _preferHardware ? 'artcnn' : 'anime4k',
+  );
   _type = ImageUpscaleType.values.firstWhere(
     (item) => item.name == typeName,
     orElse: () => ImageUpscaleType.anime4k,
@@ -114,6 +142,9 @@ Future<void> initImageUpscale() async {
   _normalizeFactor();
   if (_factor != storedFactor) await _save('imageUpscaleFactor', '$_factor');
   if (_type.name != typeName) await _setType(ImageUpscaleType.anime4k);
+  if (_useHardware && _mode != ImageUpscaleMode.off) {
+    unawaited(readerAcceleration(_threads, action: 3));
+  }
 }
 
 void noteUpscaleView(BuildContext context) {
@@ -278,6 +309,21 @@ class _Action {
   const _Action(this.icon, this.title, this.value, this.detail, this.run);
 }
 
+Future<void> _chooseAcceleration(BuildContext context) async {
+  final choice = await showDialog<bool>(
+    context: context,
+    builder:
+        (_) => AccelerationDialog(threads: _threads, enabled: _useHardware),
+  );
+  if (choice == null) return;
+  if (choice) {
+    _factor = 2;
+    await _setType(ImageUpscaleType.artcnn);
+  }
+  _preferHardware = choice;
+  await _save('imageUpscaleHardware', choice ? 'auto' : 'cpu');
+}
+
 List<_Action> _actions() {
   final items = <_Action>[
     _Action(
@@ -301,6 +347,17 @@ List<_Action> _actions() {
     );
   }
   if (_mode != ImageUpscaleMode.off) {
+    if (snapdragonEdition) {
+      items.add(
+        _Action(
+          Icons.memory_rounded,
+          '超分硬件加速',
+          _useHardware ? '自动选择 · ArtCNN 2×' : 'CPU',
+          '点按检测 NPU、GPU 与 CPU 速度',
+          _chooseAcceleration,
+        ),
+      );
+    }
     items.add(
       _Action(
         Icons.auto_awesome,
@@ -366,7 +423,14 @@ List<Widget> imageUpscaleTiles(
         onTap: () async {
           final before = currentUpscale;
           await action.run(context);
-          if (before != currentUpscale) upscaleRevision.value++;
+          if (before != currentUpscale) {
+            upscaleRevision.value++;
+            if (currentUpscale?.hardware == true) {
+              unawaited(readerAcceleration(_threads, action: 3));
+            } else if (before?.hardware == true) {
+              unawaited(readerAcceleration(_threads, action: 2));
+            }
+          }
           if (context.mounted) setState(() {});
         },
       ),

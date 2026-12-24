@@ -52,6 +52,20 @@ android {
         }
     }
 
+    if (System.getenv("JASMINE_SNAPDRAGON") == "true") {
+        val acceleration = rootProject.file("../.tmp/snapdragon")
+        check(acceleration.resolve("jniLibs/arm64-v8a/libjasmine_htp.so").isFile)
+        sourceSets.getByName("main") {
+            jniLibs.srcDir(acceleration.resolve("jniLibs"))
+            assets.srcDir(acceleration.resolve("assets"))
+        }
+        // The DSP loader needs a real directory for the V75 skeleton.
+        packaging.jniLibs.useLegacyPackaging = true
+        packaging.jniLibs.keepDebugSymbols += setOf(
+            "**/libQnn*.so", "**/libtensorflowlite_jni.so", "**/libjasmine_htp.so"
+        )
+    }
+
     packaging {
         jniLibs {
             // Rust controls stripping; preserve an exact hash match to our build.

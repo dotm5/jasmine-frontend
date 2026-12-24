@@ -25,7 +25,18 @@ Windows 对应 `bridge_stdio_fixture.exe` 和 `rust.dll`，Linux 对应 `librust
 
 ## 发布内容
 
-公开前端 Release 附带 ARM64 APK、`SHA256SUMS.txt`、`build-manifest.json` 和 `licenses.zip`。
+每次发布两份 ARM64 APK，共用包名、签名、版本码和后端提交。安装时二选一，可互相覆盖。
+- CPU 版默认关闭图片超分。CI 拒绝打入任何 QNN、LiteRT 或 HTP 适配库。
+- Snapdragon 版针对 SM8650 的 Hexagon V75，启用 ArtCNN C4F16 2× 加速。
+  新配置自动增强低于屏幕短边宽度的静图，保留用户已选的模型和开关。
+  在阅读设置中点按“超分硬件加速”查看当前设备、测试耗时、与 CPU 的差异和最近一页耗时。
+  画质或速度未达标时，依次检查系统加速器、OpenCL 和 CPU。
+
+CI 用 `scripts/build_snapdragon.py` 校验上游 AAR 并提取所需组件。Gradle 的环境变量
+和 Flutter 的 `--dart-define` 同时设置 `JASMINE_SNAPDRAGON=true` 才能完整启用。
+两份包分别通过 `scripts/verify_local_apk.py` 校验，骁龙版增加 `--snapdragon`。
+Hexagon 对象使用固定 SHA-256 校验，ARM64 库检查 ELF 段对齐。发布同时附带
+`SHA256SUMS.txt`、`build-manifest.json`、`snapdragon-manifest.json` 和 `licenses.zip`。
 清单记录前后端提交、库摘要、签名证书、测试覆盖及 Actions 运行地址。
 私有后端 Release 附带独立二进制 bundle 和 SHA-256 校验。
 
