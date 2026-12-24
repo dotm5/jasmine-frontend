@@ -11,6 +11,7 @@ import 'package:jasmine/configs/content_convert.dart';
 import 'package:jasmine/configs/image_upscale.dart';
 import 'package:jasmine/configs/page_acceleration.dart';
 import 'package:jasmine/configs/upscale_bitmap.dart';
+import 'package:jasmine/configs/page_trace.dart';
 import 'package:jasmine/screens/components/images.dart';
 
 void main() {
@@ -170,5 +171,101 @@ void main() {
       }
     },
     skip: bridge == null,
+  );
+  test(
+    'reader cancels stale work while scrubbing and serves pinned 4x frames on arrival',
+    () async {
+      final folder = Directory('.tmp').createTempSync('schedule-');
+      final file = File('${folder.path}/test.png');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final original = img.Image(width: 35, height: 37)
+        ..clear(img.ColorRgb8(140, 140, 140));
+      file.writeAsBytesSync(img.encodePng(original));
+      var loads = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final req = jsonDecode(call.arguments as String);
+        if (req['method'] == 'jm_page_image') {
+          loads++;
+          return jsonEncode({'error_message': '', 'response_data': file.path});
+        }
+        return jsonEncode({
+          'error_message': '',
+          'response_data': props[req['params']] ?? '',
+        });
+      });
+      props.addAll({
+        'imageUpscaleMode': 'always',
+        'imageUpscaleType': 'artcnn',
+        'imageUpscaleParam': 'c4f16',
+        'imageUpscaleHardware': 'auto',
+        'imageUpscaleFactor': '4',
+      });
+      await initImageUpscale();
+      expect(currentUpscale!.hardware, true);
+      final session = ReaderEnhancement(
+        761,
+        ['first', 'next', 'third'],
+        0,
+        scrolling: true,
+        spread: false,
+      );
+      session.scrub(true);
+      final page = PageImageProvider(761, 'first', path: file.path);
+      final stream = page.resolve(ImageConfiguration.empty);
+      final widths = <int>[];
+      final listener = ImageStreamListener((info, _) {
+        widths.add(info.image.width);
+        info.dispose();
+      });
+      stream.addListener(listener);
+      Future<void> until(bool Function() done) async {
+        for (int i = 0; i < 350 && !done(); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+        }
+        expect(
+          done(),
+          isTrue,
+          reason:
+              'trace: ${PageTrace.history.map((x) => [x.page, x.result, x.ahead])} loads $loads',
+        );
+      }
+
+      try {
+        await until(() => widths.isNotEmpty);
+        await Future<void>.delayed(const Duration(milliseconds: 110));
+        expect(widths, [35]);
+        expect(loads, 0);
+        session.scrub(false);
+        await until(() => widths.length == 2);
+        expect(widths, [35, 140]);
+        await until(
+          () => PageTrace.history.any(
+            (x) => x.page == 2 && x.ahead && x.result == 'ok',
+          ),
+        );
+        final next = PageImageProvider(761, 'next', path: file.path);
+        session.view(1, 1);
+        final nextStream = next.resolve(ImageConfiguration.empty);
+        final nextWidths = <int>[];
+        final consume = ImageStreamListener((info, _) {
+          nextWidths.add(info.image.width);
+          info.dispose();
+        });
+        nextStream.addListener(consume);
+        expect(nextWidths, [140]);
+        expect(loads, 1);
+        expect(PageTrace.history.where((x) => x.page == 2), hasLength(1));
+        nextStream.removeListener(consume);
+        await next.evict();
+      } finally {
+        stream.removeListener(listener);
+        session.dispose();
+        await page.evict();
+        props.clear();
+        props['imageUpscaleMode'] = 'off';
+        await initImageUpscale();
+      }
+    },
+    skip: bridge == null || !snapdragonEdition,
   );
 }

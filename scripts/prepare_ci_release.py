@@ -108,13 +108,15 @@ def main():
     (output / "SHA256SUMS.txt").write_text("".join(f"{sha256(output / item)}  {item}\n" for item in files), encoding="utf-8")
     (output / "release-notes.md").write_text(
         "## Jasmine Android ARM64\n\n"
-        "Android 版本码 59。两个安装包共用签名、包名和应用数据，选择其中一个覆盖安装即可。\n\n"
+        "Android 版本码 60。两个安装包共用签名、包名和应用数据，选择其中一个覆盖安装即可。\n\n"
         "- **CPU** 通用精简版，保留五种增强算法，不附带高通运行库。\n"
-        "- **Snapdragon** 为骁龙 8 Gen 3（SM8650）适配 Hexagon V75，使用 ArtCNN C4F16 2× 和 QNN FP16。"
+        "- **Snapdragon** 为骁龙 8 Gen 3（SM8650）适配 Hexagon V75，使用 ArtCNN C4F16 2× 至 5× 和 QNN FP16。"
         "启动后后台预热。加速器未通过画质与速度测试时依次尝试系统加速器、GPU 和 CPU。\n"
         "- 在设置 → 阅读体验 → 图片超分中启用，骁龙版提供硬件检测和最近一页的处理时间。"
         "全新配置下骁龙版优先增强宽度小于屏幕短边的页面，保留原有手动选择。动图及超限图片显示原图。\n"
-        "- 保留 OpenCC、液态玻璃、Material 3 和预测式返回。CI 检查两个包的签名、原生接口和库清单。\n\n"
+        "- 连续滚动、单页和双页阅读会按节奏安排任务。稳定阅读时骁龙版提前增强 1–3 页，快速跳页时暂停，停稳后优先处理当前页。\n"
+        "- 4× 使用两轮神经放大。3× 和 5× 按像素覆盖面积缩至目标大小。高倍更耗时，优先推荐 2×。\n"
+        "- 在阅读设置查看逐页耗时。ADB 诊断详见 [说明](https://github.com/dotm5/jasmine-frontend/blob/master/docs/CI-RELEASE.md)。\n\n"
         f"前端：`{source_sha}`\n\n后端：`{backend_sha}`\n\n"
         "附 APK、SHA256SUMS.txt、构建清单与来源许可。\n", encoding="utf-8")
     print(json.dumps({"artifact": name, "sha256": manifest["sha256"]}))

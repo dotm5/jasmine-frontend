@@ -6,6 +6,7 @@ import 'package:flutter_svg/svg.dart';
 import 'package:jasmine/basic/commons.dart';
 import 'package:jasmine/basic/log.dart';
 import 'dart:io';
+import 'dart:async';
 import 'dart:ui' as ui show Codec, instantiateImageCodec;
 
 import 'package:jasmine/basic/methods.dart';
@@ -14,6 +15,10 @@ import 'package:jasmine/screens/components/types.dart';
 import '../file_photo_view_screen.dart';
 import '../../configs/image_upscale.dart';
 import '../../configs/upscale_bitmap.dart';
+import '../../configs/page_trace.dart';
+import '../../configs/reading_pace.dart';
+
+part 'reader_enhancement.dart';
 
 //JM3x4Cover
 class JM3x4ImageProvider extends ImageProvider<JM3x4ImageProvider> {
@@ -71,9 +76,18 @@ class PageImageProvider extends ImageProvider<PageImageProvider> {
 
   final String? path;
   final UpscaleConfig? config;
+  final Object? readerKey;
+  ReaderEnhancement? get session {
+    final owner = ReaderEnhancement.forChapter(id);
+    return owner?.token == readerKey ? owner : null;
+  }
 
   PageImageProvider(this.id, this.imageName, {this.scale = 1.0, this.path})
-    : config = currentUpscale;
+    : config = currentUpscale,
+      readerKey =
+          currentUpscale == null
+              ? null
+              : ReaderEnhancement.forChapter(id)?.token;
 
   @override
   ImageStreamCompleter loadImage(
@@ -95,9 +109,7 @@ class PageImageProvider extends ImageProvider<PageImageProvider> {
   Future<ui.Codec> _loadAsync(PageImageProvider key) async {
     assert(key == this);
     return ui.instantiateImageCodec(
-      await File(
-        path ?? await methods.jmPageImage(id, imageName),
-      ).readAsBytes(),
+      await File(path ?? await _fetchPage(id, imageName)).readAsBytes(),
     );
   }
 
@@ -108,11 +120,12 @@ class PageImageProvider extends ImageProvider<PageImageProvider> {
     return id == typedOther.id &&
         imageName == typedOther.imageName &&
         config == typedOther.config &&
+        readerKey == typedOther.readerKey &&
         scale == typedOther.scale;
   }
 
   @override
-  int get hashCode => Object.hash(id, imageName, scale, config);
+  int get hashCode => Object.hash(id, imageName, scale, config, readerKey);
 
   @override
   String toString() =>
@@ -127,14 +140,38 @@ class PageImageProvider extends ImageProvider<PageImageProvider> {
 /// animations. Off-screen prefetches can resume when a real listener arrives.
 class _EnhancedFrames extends MultiFrameImageStreamCompleter {
   _EnhancedFrames(this.page, Future<ui.Codec> codec)
-    : _single = codec.then((c) => c.frameCount == 1, onError: (_) => false),
-      super(codec: codec, scale: page.scale);
+    : super(codec: codec, scale: page.scale) {
+    codec.then(
+      (value) {
+        _single = value.frameCount == 1;
+        if (!_single) _finished = true;
+        _schedule();
+      },
+      onError: (Object _) {
+        _finished = true;
+      },
+    );
+  }
 
   final PageImageProvider page;
-  final Future<bool> _single;
-  ImageInfo? _original; // borrowed from the superclass until the next setImage
-  bool _busy = false;
-  bool _finished = false;
+  ImageInfo? _original;
+  bool _single = false, _busy = false, _finished = false;
+  bool get ready =>
+      _single &&
+      !_busy &&
+      !_finished &&
+      _original != null &&
+      hasListeners &&
+      currentUpscale == page.config;
+  bool get largeEnough =>
+      _original != null &&
+      _original!.image.width >= 128 &&
+      _original!.image.height >= 128;
+  int get targetBytes {
+    final im = _original!.image;
+    final target = upscaleTarget(page.config!, im.width, im.height);
+    return target == null ? 0 : target.$1 * target.$2 * 4;
+  }
 
   @override
   void setImage(ImageInfo image) {
@@ -146,42 +183,76 @@ class _EnhancedFrames extends MultiFrameImageStreamCompleter {
   @override
   void addListener(ImageStreamListener listener) {
     super.addListener(listener);
+    // Flutter can put a live prefetch back in the LRU at the source size
+    // when a viewer resolves it. Never retain that undercharged entry.
+    if (_finished && _single && _original == null) {
+      PaintingBinding.instance.imageCache.evict(page, includeLive: false);
+    }
     _schedule();
   }
 
-  Future<void> _schedule() async {
-    final source = _original;
-    if (_busy || _finished || source == null || !hasListeners) return;
+  @override
+  void removeListener(ImageStreamListener listener) {
+    super.removeListener(listener);
+    if (!hasListeners) page.session?.detach(this);
+  }
+
+  void _schedule() {
+    if (!ready) return;
+    final session = page.session;
+    if (session != null) {
+      session.enqueue(this);
+    } else if (page.readerKey == null) {
+      unawaited(
+        process(
+          PageTrace(0, page.config!.factor, false),
+          () => true,
+          () => false,
+        ),
+      );
+    }
+  }
+
+  Future<void> process(
+    PageTrace trace,
+    bool Function() allowed,
+    bool Function() record,
+  ) async {
+    final source = _original!;
     _busy = true;
     bool active() =>
+        allowed() &&
         hasListeners &&
         identical(_original, source) &&
         currentUpscale == page.config;
+    var result = 'error';
     try {
-      if (!await _single) {
-        _finished = true;
-        return;
-      }
-      if (!active()) return;
-      final enhanced = await enhancePage(source.image, page.config!, active);
-      if (!active()) {
+      final enhanced = await enhancePage(
+        source.image,
+        page.config!,
+        active,
+        trace,
+      );
+      if (!active() || trace.result == 'cancel') {
+        result = 'cancel';
         enhanced?.dispose();
         return;
       }
       _finished = true;
-      if (enhanced == null) return;
-      // ImageCache charges only the first frame. Keep the larger replacement
-      // live while visible, but never cache it at the smaller frame's cost.
+      if (enhanced == null) {
+        if (trace.result != 'pending' && trace.result != 'ok') {
+          result = trace.result;
+        }
+        return;
+      }
+      final ratio = enhanced.width / source.image.width;
       PaintingBinding.instance.imageCache.evict(page, includeLive: false);
       _original = null;
-      super.setImage(
-        ImageInfo(
-          image: enhanced,
-          scale: source.scale * enhanced.width / source.image.width,
-        ),
-      );
+      super.setImage(ImageInfo(image: enhanced, scale: source.scale * ratio));
+      result = 'ok';
     } finally {
       _busy = false;
+      trace.finish(result, record: record());
     }
   }
 }
@@ -381,6 +452,17 @@ class JMPageImage extends StatefulWidget {
 // retaining completed paths here would keep stale files and failures forever.
 final Map<String, Future<String>> _pageImageFetches = {};
 
+Future<String> _fetchPage(int id, String name) {
+  final key = '$id\n$name';
+  return _pageImageFetches.putIfAbsent(key, () async {
+    try {
+      return await methods.jmPageImage(id, name);
+    } finally {
+      _pageImageFetches.remove(key);
+    }
+  });
+}
+
 class _JMPageImageState extends State<JMPageImage> {
   late Future<String> _future;
   Key _futureKey = UniqueKey();
@@ -403,15 +485,8 @@ class _JMPageImageState extends State<JMPageImage> {
   Future<String> _init() async {
     final id = widget.id;
     final name = widget.imageName;
-    final key = '$id\n$name';
     final generation = _futureKey;
-    final path = await _pageImageFetches.putIfAbsent(key, () async {
-      try {
-        return await methods.jmPageImage(id, name);
-      } finally {
-        _pageImageFetches.remove(key);
-      }
-    });
+    final path = await _fetchPage(id, name);
     if (mounted && generation == _futureKey && widget.onTrueSize != null) {
       final size = await methods.imageSize(path);
       if (mounted && generation == _futureKey) {

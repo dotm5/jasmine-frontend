@@ -27,7 +27,7 @@ Windows 对应 `bridge_stdio_fixture.exe` 和 `rust.dll`，Linux 对应 `librust
 
 每次发布两份 ARM64 APK，共用包名、签名、版本码和后端提交。安装时二选一，可互相覆盖。
 - CPU 版默认关闭图片超分。CI 拒绝打入任何 QNN、LiteRT 或 HTP 适配库。
-- Snapdragon 版针对 SM8650 的 Hexagon V75，启用 ArtCNN C4F16 2× 加速。
+- Snapdragon 版针对 SM8650 的 Hexagon V75，启用 ArtCNN C4F16 2× 至 5× 加速。
   新配置自动增强低于屏幕短边宽度的静图，保留用户已选的模型和开关。
   在阅读设置中点按“超分硬件加速”查看当前设备、测试耗时、与 CPU 的差异和最近一页耗时。
   画质或速度未达标时，依次检查系统加速器、OpenCL 和 CPU。
@@ -42,6 +42,32 @@ Hexagon 对象使用固定 SHA-256 校验，ARM64 库检查 ELF 段对齐。发�
 
 当前固定 Flutter 3.29.3、Rust 1.97.1、NDK 26.3.11579264、Android SDK 35、JDK 21。
 CI runner 是临时 Linux 环境；现有 Windows 本地构建入口不变。
+
+## 逐页超分诊断
+
+打开「阅读设置 → 逐页超分耗时」查看本章最近 100 条任务。设置为 4× 时，模型按 2× 连续推理两次。
+3× 和 5× 分别从 4×、8× 做面积缩小。选择更高倍数会增加计算和内存消耗。
+单页最终像素上限为硬件 18,874,368、CPU 6,291,456。高倍硬件任务无法安全回退时保留原图。
+CPU 的中间图也受同样的 CPU 上限约束。动图保持原样。
+
+骁龙版使用可见范围和翻页间隔决定是否提前处理后续页，单页、双页和连续滚动均支持。
+缓慢连续阅读时沿当前方向多准备 1–3 页，额外缓存按实际图像大小控制在 72 MiB 内。
+拖动进度条或快速跳跃时停止预处理，活动硬件任务可在分块之间取消。停稳后先处理当前页。
+内存紧张时本章会停止预处理。关闭超分可保留原始显示。
+
+使用 Python 3 和 ADB 运行以下命令，连接多台设备时增加 `--serial 设备号`。
+
+```powershell
+python scripts/watch_reader.py --seconds 90 --csv .tmp/reader.csv
+```
+
+脚本暂时开启 `log.tag.JasmineSR` 的 DEBUG 级别，按 Ctrl+C 或计时结束后自动还原。
+只读 JasmineSR 标签，不清除其他系统日志。记录章内页序、倍率、加速器和耗时，无书名、路径或 URL。
+`engine=HTP` 表示使用高通 NPU。`compute_us` 是分块推理调用之和（含委托接口开销），
+`native_us` 是整页原生处理，`ready_us` 还包含排队、像素回读和生成增强图片。
+三者均以微秒计，排除下载、原图解码和屏幕刷新。
+`mode=prefetch` 指提前处理，`event=cache_hit` 指进入可见范围时已有增强图。
+跳页查看 `event=pace` 和 `status=cancel`。缓存命中不重复计入模型耗时。
 
 ## 密钥与公开范围
 

@@ -108,7 +108,8 @@ def verify(apk, library, snapdragon=False):
                 require(report["sha256"] == expected, "Packaged JNI library differs from the supplied backend")
                 required_exports = {"Java_opensource_jenny_Jni_init", "Java_opensource_jenny_Jni_invoke"}
                 require(required_exports <= exports, "Missing JNI exports")
-                reading_exports = {"convert_zh_ffi", "free_str_ffi", "upscale_page_rgba_ffi", "free_page_bytes_ffi", "reader_accelerator_ffi"}
+                reading_exports = {"convert_zh_ffi", "free_str_ffi", "upscale_page_rgba_ffi", "free_page_bytes_ffi", "reader_accelerator_ffi",
+                                   "upscale_page_job_ffi", "cancel_page_job_ffi"}
                 require(reading_exports <= exports, "Missing reader FFI exports")
                 report["reader_exports"] = sorted(reading_exports)
                 report["jni_exports"] = sorted(required_exports)

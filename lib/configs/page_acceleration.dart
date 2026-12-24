@@ -69,14 +69,15 @@ String accelerationSummary(Map<String, dynamic> report) {
       '硬件 ${_ms(report['deviceUs'])}  /  CPU ${_ms(report['cpuUs'])}',
       '与浮点参考图对比  ${(report['psnr'] as num).toStringAsFixed(1)} dB',
       '初始化 ${report['initMs']} ms',
-      if (report['lastPageUs'] != null) '上次整页处理 ${_ms(report['lastPageUs'])}',
+      if (report['lastPageUs'] != null)
+        '上次整页处理 ${_ms(report['lastPageUs'])} · ${report['lastFactor'] ?? 2}×',
     ] else ...[
       '当前使用 CPU',
       ...reasons,
       if (reasons.isEmpty) '未检测到可用的硬件加速器。',
     ],
     '',
-    '仅加速 ArtCNN C4F16 的 2× 放大。小图和其他模型使用 CPU。下载的原图保持不变。',
+    '支持 ArtCNN C4F16 的 2× 至 5×。4× 运行两轮，3× 与 5× 在末轮缩至目标尺寸。超出预算时显示原图。',
   ].join('\n');
 }
 
@@ -138,7 +139,7 @@ class _AccelerationDialogState extends State<AccelerationDialog> {
           if (!busy && snapshot.data?['enabled'] == true && !widget.enabled)
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('启用加速 2×'),
+              child: const Text('启用硬件加速'),
             ),
         ],
       );

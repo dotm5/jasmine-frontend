@@ -308,6 +308,17 @@ abstract class _ComicReaderState extends State<_ComicReader> {
 
   late bool _fullScreen;
   late int _current;
+  late ReaderEnhancement _enhancement;
+
+  ReaderEnhancement _newEnhancement() => ReaderEnhancement(
+    widget.chapter.id,
+    widget.chapter.images,
+    _current,
+    scrolling:
+        widget.readerType == ReaderType.webtoon ||
+        widget.readerType == ReaderType.webToonFreeZoom,
+    spread: widget.readerType == ReaderType.twoPageGallery,
+  );
   late int _slider;
   List<int> _sortedSeriesIds = const <int>[];
   int? _nextEpId;
@@ -377,6 +388,7 @@ abstract class _ComicReaderState extends State<_ComicReader> {
       }
     }
     _current = widget.startIndex;
+    _enhancement = _newEnhancement();
     _slider = widget.startIndex;
     _readerControllerEvent.subscribe(_onPageControl);
     _volumeListening = currentVolumeKeyControl();
@@ -403,12 +415,15 @@ abstract class _ComicReaderState extends State<_ComicReader> {
   void didUpdateWidget(covariant _ComicReader oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.chapter, widget.chapter)) {
+      _enhancement.dispose();
+      _enhancement = _newEnhancement();
       _rebuildSeriesCache();
     }
   }
 
   @override
   void dispose() {
+    _enhancement.dispose();
     readerSideInsetListenable.removeListener(_onSideInsetChanged);
     _readerControllerEvent.unsubscribe(_onPageControl);
     if (_volumeListening) {
@@ -694,11 +709,13 @@ abstract class _ComicReaderState extends State<_ComicReader> {
                 onChanged:
                     (page) => setState(() {
                       _sliderDragging = true;
+                      _enhancement.scrub(true);
                       _slider = page;
                     }),
                 onChangeEnd: (page) {
                   setState(() {
                     _sliderDragging = false;
+                    _enhancement.scrub(false);
                     _slider = page;
                   });
                   if (page != _current) _needJumpTo(page, false);
@@ -851,6 +868,7 @@ abstract class _ComicReaderState extends State<_ComicReader> {
       onDragCompleted: (handlerIndex, lowerValue, upperValue) {
         setState(() {
           _sliderDragging = false;
+          _enhancement.scrub(false);
         });
         _slider = (lowerValue.toInt());
         if (_slider != _current) {
@@ -860,6 +878,7 @@ abstract class _ComicReaderState extends State<_ComicReader> {
       onDragStarted: (handlerIndex, lowerValue, upperValue) {
         setState(() {
           _sliderDragging = true;
+          _enhancement.scrub(true);
         });
       },
       trackBar: FlutterSliderTrackBar(
@@ -1428,6 +1447,7 @@ class _ComicReaderWebToonState extends _ComicReaderState {
             .toList();
     if (visible.isEmpty) return null;
     visible.sort((a, b) => a.index.compareTo(b.index));
+    _enhancement.view(visible.first.index, visible.last.index);
     return visible.first.index;
   }
 
@@ -1501,8 +1521,7 @@ class _ComicReaderWebToonState extends _ComicReaderState {
             } else {
               // ReaderDirection.LEFT_TO_RIGHT
               // ReaderDirection.RIGHT_TO_LEFT
-              renderSize =
-                  Size(
+              renderSize = Size(
                 constraints.maxWidth / 2,
                 readerSideFrame(
                   verticalReader: false,
@@ -1687,52 +1706,52 @@ class _ComicReaderGalleryState extends _ComicReaderState {
         return PhotoViewGalleryPageOptions.customChild(
           disableGestures:
               currentReaderControllerType == ReaderControllerType.touchDouble ||
-                  currentReaderControllerType ==
-                      ReaderControllerType.touchDoubleOnceNext,
+              currentReaderControllerType ==
+                  ReaderControllerType.touchDoubleOnceNext,
           child: readerMouseWheel(
             enabled: () => _wheelPageEnabled,
             onScroll: _wheel.onScroll,
             child: LayoutBuilder(
-            key: ValueKey(
-              'page_${widget.chapter.id}_${widget.chapter.images[index]}_$reloadKey',
-            ),
-            builder: (BuildContext context, BoxConstraints constraints) {
-              return Padding(
-                padding: readerSidePaddingOf(
-                  context,
-                  constraints,
-                  verticalReader: widget.readerDirection ==
-                      ReaderDirection.topToBottom,
-                ),
-                child: ReaderPageImage(
-                key: ValueKey(
-                  'image_${widget.chapter.id}_${widget.chapter.images[index]}_$reloadKey',
-                ),
-                image: imageProvider,
-                fit: BoxFit.contain,
-                loadingBuilder: (context, child, loadingProgress) {
-                  if (loadingProgress == null) {
-                    return child;
-                  }
-                  return buildLoading(
-                    context,
-                    constraints.maxWidth,
-                    constraints.maxHeight,
-                  );
-                },
-                errorBuilder: (b, e, s) {
-                  debugPrient("$e,$s");
-                  return buildError(
-                    context,
-                    constraints.maxWidth,
-                    constraints.maxHeight,
-                    onReload: () => _reloadImage(index),
-                  );
-                },
+              key: ValueKey(
+                'page_${widget.chapter.id}_${widget.chapter.images[index]}_$reloadKey',
               ),
-              );
-            },
-          ),
+              builder: (BuildContext context, BoxConstraints constraints) {
+                return Padding(
+                  padding: readerSidePaddingOf(
+                    context,
+                    constraints,
+                    verticalReader:
+                        widget.readerDirection == ReaderDirection.topToBottom,
+                  ),
+                  child: ReaderPageImage(
+                    key: ValueKey(
+                      'image_${widget.chapter.id}_${widget.chapter.images[index]}_$reloadKey',
+                    ),
+                    image: imageProvider,
+                    fit: BoxFit.contain,
+                    loadingBuilder: (context, child, loadingProgress) {
+                      if (loadingProgress == null) {
+                        return child;
+                      }
+                      return buildLoading(
+                        context,
+                        constraints.maxWidth,
+                        constraints.maxHeight,
+                      );
+                    },
+                    errorBuilder: (b, e, s) {
+                      debugPrient("$e,$s");
+                      return buildError(
+                        context,
+                        constraints.maxWidth,
+                        constraints.maxHeight,
+                        onReload: () => _reloadImage(index),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
           ),
         );
       },
@@ -1774,7 +1793,12 @@ class _ComicReaderGalleryState extends _ComicReaderState {
   }
 
   void _onGalleryPageChange(int to) {
-    var toIndex = to * 2;
+    _enhancement.view(to, to);
+    if (currentUpscale != null) {
+      super._onCurrentChange(to);
+      return;
+    }
+    final toIndex = to;
     // 提前加载
     for (
       var i = toIndex + 1;
@@ -1789,7 +1813,9 @@ class _ComicReaderGalleryState extends _ComicReaderState {
   }
 
   _preloadJump(int index, {bool init = false}) {
+    if (currentUpscale != null) return;
     fn() {
+      if (!mounted || currentUpscale != null) return;
       for (var i = index - 1; i < index + 3; i++) {
         if (i < 0 || i >= widget.chapter.images.length) continue;
         final ip = PageImageProvider(
@@ -1914,6 +1940,7 @@ class _ListViewReaderState extends _ComicReaderState {
             .toList();
     if (visible.isEmpty) return null;
     visible.sort((a, b) => a.index.compareTo(b.index));
+    _enhancement.view(visible.first.index, visible.last.index);
     return visible.first.index;
   }
 
@@ -1972,8 +1999,7 @@ class _ListViewReaderState extends _ComicReaderState {
             } else {
               // ReaderDirection.LEFT_TO_RIGHT
               // ReaderDirection.RIGHT_TO_LEFT
-              renderSize =
-                  Size(
+              renderSize = Size(
                 constraints.maxWidth / 2,
                 readerSideFrame(
                   verticalReader: false,
@@ -2159,97 +2185,97 @@ class _TwoPageGalleryReaderState extends _ComicReaderState {
         PhotoViewGalleryPageOptions.customChild(
           disableGestures:
               currentReaderControllerType == ReaderControllerType.touchDouble ||
-                  currentReaderControllerType ==
-                      ReaderControllerType.touchDoubleOnceNext,
+              currentReaderControllerType ==
+                  ReaderControllerType.touchDoubleOnceNext,
           child: readerMouseWheel(
             enabled: () => _wheelPageEnabled,
             onScroll: _wheel.onScroll,
             child: LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints constraints) {
-              return Padding(
-                padding: readerSidePaddingOf(
-                  context,
-                  constraints,
-                  verticalReader: widget.readerDirection ==
-                      ReaderDirection.topToBottom,
-                ),
-                child: Row(
-                children: [
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: ReaderPageImage(
-                        key:
-                            leftIndex >= 0
-                                ? ValueKey(_imageProviderKeys[leftIndex])
-                                : null,
-                        image: leftIp,
-                        fit: BoxFit.contain,
-                        loadingBuilder: (context, child, loadingProgress) {
-                          if (loadingProgress == null) {
-                            return child;
-                          }
-                          return buildLoading(
-                            context,
-                            constraints.maxWidth / 2,
-                            constraints.maxHeight / 2,
-                          );
-                        },
-                        errorBuilder: (b, e, s) {
-                          debugPrient("$e,$s");
-                          return buildError(
-                            context,
-                            constraints.maxWidth / 2,
-                            constraints.maxHeight / 2,
-                            onReload:
+              builder: (BuildContext context, BoxConstraints constraints) {
+                return Padding(
+                  padding: readerSidePaddingOf(
+                    context,
+                    constraints,
+                    verticalReader:
+                        widget.readerDirection == ReaderDirection.topToBottom,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: ReaderPageImage(
+                            key:
                                 leftIndex >= 0
-                                    ? () => _reloadImage(leftIndex)
+                                    ? ValueKey(_imageProviderKeys[leftIndex])
                                     : null,
-                          );
-                        },
+                            image: leftIp,
+                            fit: BoxFit.contain,
+                            loadingBuilder: (context, child, loadingProgress) {
+                              if (loadingProgress == null) {
+                                return child;
+                              }
+                              return buildLoading(
+                                context,
+                                constraints.maxWidth / 2,
+                                constraints.maxHeight / 2,
+                              );
+                            },
+                            errorBuilder: (b, e, s) {
+                              debugPrient("$e,$s");
+                              return buildError(
+                                context,
+                                constraints.maxWidth / 2,
+                                constraints.maxHeight / 2,
+                                onReload:
+                                    leftIndex >= 0
+                                        ? () => _reloadImage(leftIndex)
+                                        : null,
+                              );
+                            },
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: ReaderPageImage(
-                        key:
-                            rightIndex >= 0
-                                ? ValueKey(_imageProviderKeys[rightIndex])
-                                : null,
-                        image: rightIp,
-                        fit: BoxFit.contain,
-                        loadingBuilder: (context, child, loadingProgress) {
-                          if (loadingProgress == null) {
-                            return child;
-                          }
-                          return buildLoading(
-                            context,
-                            constraints.maxWidth / 2,
-                            constraints.maxHeight / 2,
-                          );
-                        },
-                        errorBuilder: (b, e, s) {
-                          debugPrient("$e,$s");
-                          return buildError(
-                            context,
-                            constraints.maxWidth / 2,
-                            constraints.maxHeight / 2,
-                            onReload:
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: ReaderPageImage(
+                            key:
                                 rightIndex >= 0
-                                    ? () => _reloadImage(rightIndex)
+                                    ? ValueKey(_imageProviderKeys[rightIndex])
                                     : null,
-                          );
-                        },
+                            image: rightIp,
+                            fit: BoxFit.contain,
+                            loadingBuilder: (context, child, loadingProgress) {
+                              if (loadingProgress == null) {
+                                return child;
+                              }
+                              return buildLoading(
+                                context,
+                                constraints.maxWidth / 2,
+                                constraints.maxHeight / 2,
+                              );
+                            },
+                            errorBuilder: (b, e, s) {
+                              debugPrient("$e,$s");
+                              return buildError(
+                                context,
+                                constraints.maxWidth / 2,
+                                constraints.maxHeight / 2,
+                                onReload:
+                                    rightIndex >= 0
+                                        ? () => _reloadImage(rightIndex)
+                                        : null,
+                              );
+                            },
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                ],
-                ),
-              );
-            },
-          ),
+                );
+              },
+            ),
           ),
         ),
       );
@@ -2320,7 +2346,9 @@ class _TwoPageGalleryReaderState extends _ComicReaderState {
   }
 
   _preloadJump(int index, {bool init = false}) {
+    if (currentUpscale != null) return;
     fn() {
+      if (!mounted || currentUpscale != null) return;
       for (var i = index - 2; i < index + 5; i++) {
         if (i < 0 || i >= ips.length) continue;
         final ip = ips[i];
@@ -2339,8 +2367,10 @@ class _TwoPageGalleryReaderState extends _ComicReaderState {
 
   @override
   Widget _buildViewer() {
-    final stamp =
-        Object.hash(currentReaderControllerType, currentTwoPageDirection);
+    final stamp = Object.hash(
+      currentReaderControllerType,
+      currentTwoPageDirection,
+    );
     if (_pageOptionsStamp != stamp) {
       _pageOptionsStamp = stamp;
       _buildOptions();
@@ -2352,7 +2382,12 @@ class _TwoPageGalleryReaderState extends _ComicReaderState {
   }
 
   void _onGalleryPageChange(int to) {
-    var toIndex = to * 2;
+    final toIndex = to * 2;
+    _enhancement.view(toIndex, toIndex + 1);
+    if (currentUpscale != null) {
+      super._onCurrentChange(toIndex);
+      return;
+    }
     // 提前加载
     for (var i = toIndex + 2; i < toIndex + 5 && i < ips.length; i++) {
       final ip = ips[i];

@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 
 import 'image_upscale.dart';
 import 'reader_native.dart';
+import 'page_trace.dart';
 
 /// Reject oversized pages before reading pixels back from the GPU. Rust
 /// independently checks both final and intermediate tensor dimensions.
@@ -24,15 +25,24 @@ import 'reader_native.dart';
   final x =
       config.factor == 0 ? math.min(config.screenW, w * 5) : w * config.factor;
   final y = (x * h / w).round();
+  final accelerated =
+      config.hardware &&
+      config.type == ImageUpscaleType.artcnn &&
+      config.param == 'c4f16' &&
+      config.factor >= 2 &&
+      config.factor <= 5 &&
+      w >= 128 &&
+      h >= 128;
   if (x <= w ||
       y < h ||
       x > 5 * w ||
       x > 16384 ||
       y > 16384 ||
-      x * y > 6291456) {
+      x * y > (accelerated ? 18 * 1024 * 1024 : 6291456)) {
     return null;
   }
-  if (config.type != ImageUpscaleType.fsr1 &&
+  if (!accelerated &&
+      config.type != ImageUpscaleType.fsr1 &&
       config.type != ImageUpscaleType.lanczos3) {
     var pass = 2;
     while (w * pass < x || h * pass < y) {
@@ -44,49 +54,78 @@ import 'reader_native.dart';
 }
 
 typedef _Scale =
-    Pointer<Uint8> Function(Pointer<Uint8>, UintPtr, Pointer<Utf8>);
+    Pointer<Uint8> Function(
+      Pointer<Uint8>,
+      UintPtr,
+      Pointer<Utf8>,
+      Uint64,
+      Pointer<Uint64>,
+    );
 typedef _Free = Void Function(Pointer<Uint8>, UintPtr);
+typedef _Cancel = Void Function(Uint64);
 
-Uint8List? _scale(Uint8List rgba, String options, int length) {
-  final lib = openReaderLibrary();
-  final scale = lib.lookupFunction<
+void cancelEnhancement(int id) {
+  try {
+    openReaderLibrary().lookupFunction<_Cancel, void Function(int)>(
+      'cancel_page_job_ffi',
+    )(id);
+  } catch (_) {}
+}
+
+void _release(Pointer<Uint8> output, int length) => openReaderLibrary()
+    .lookupFunction<_Free, void Function(Pointer<Uint8>, int)>(
+      'free_page_bytes_ffi',
+    )(output, length);
+
+// Return ownership of the native buffer, not another 50+ MiB copy. The UI
+// isolate frees it as soon as ImmutableBuffer has copied the pixels.
+(int, List<int>) _scale(Uint8List rgba, String options, int length, int id) {
+  final scale = openReaderLibrary().lookupFunction<
     _Scale,
-    Pointer<Uint8> Function(Pointer<Uint8>, int, Pointer<Utf8>)
-  >('upscale_page_rgba_ffi');
-  final free = lib.lookupFunction<_Free, void Function(Pointer<Uint8>, int)>(
-    'free_page_bytes_ffi',
-  );
+    Pointer<Uint8> Function(
+      Pointer<Uint8>,
+      int,
+      Pointer<Utf8>,
+      int,
+      Pointer<Uint64>,
+    )
+  >('upscale_page_job_ffi');
   final src = malloc<Uint8>(rgba.length);
   final opts = options.toNativeUtf8();
+  final stats = calloc<Uint64>(6);
+  Pointer<Uint8> output = nullptr;
   try {
     src.asTypedList(rgba.length).setAll(0, rgba);
-    final output = scale(src, rgba.length, opts);
-    if (output == nullptr) return null;
-    try {
-      final bytes = output.asTypedList(length);
-      if (rgbaUnusable(rgba, bytes)) return null;
-      // Flutter's raw rgba8888 codec expects premultiplied alpha.
-      for (var i = 0; i < length; i += 4) {
-        final a = bytes[i + 3];
-        if (a != 255) {
-          for (var c = i; c < i + 3; c++) {
-            bytes[c] = (bytes[c] * a + 127) ~/ 255;
-          }
+    output = scale(src, rgba.length, opts, id, stats);
+    final report = stats.asTypedList(6).toList();
+    if (output == nullptr) return (0, report);
+    final bytes = output.asTypedList(length);
+    if (rgbaUnusable(rgba, bytes)) return (0, report);
+    for (var i = 3; i < length; i += 4) {
+      final a = bytes[i];
+      if (a != 255) {
+        for (var c = i - 3; c < i; c++) {
+          bytes[c] = (bytes[c] * a + 127) ~/ 255;
         }
       }
-      return Uint8List.fromList(bytes);
-    } finally {
-      free(output, length);
     }
+    final address = output.address;
+    output = nullptr;
+    return (address, report);
   } finally {
+    if (output != nullptr) _release(output, length);
     malloc.free(src);
     malloc.free(opts);
+    calloc.free(stats);
   }
 }
 
-// Keep the isolate closure free of ui.Image, widget and callback references.
-Future<Uint8List?> _work(Uint8List pixels, String options, int length) =>
-    Isolate.run(() => _scale(pixels, options, length));
+Future<(int, List<int>)> _work(
+  Uint8List pixels,
+  String options,
+  int length,
+  int id,
+) => Isolate.run(() => _scale(pixels, options, length, id));
 
 Future<void> _tail = Future.value();
 
@@ -96,14 +135,19 @@ Future<ui.Image?> enhancePage(
   ui.Image image,
   UpscaleConfig config,
   bool Function() active,
+  PageTrace trace,
 ) {
   final w = image.width, h = image.height;
   final target = upscaleTarget(config, w, h);
-  if (target == null) return Future.value(null);
+  if (target == null) {
+    trace.result = "skip";
+    return Future.value(null);
+  }
   final (x, y) = target;
   final job = _tail
       .then<ui.Image?>((_) async {
         if (!active()) return null;
+        trace.queueUs = trace.clock.elapsedMicroseconds + trace.backlogUs;
         final clone = image.clone();
         final ByteData? data;
         try {
@@ -114,7 +158,7 @@ Future<ui.Image?> enhancePage(
           clone.dispose();
         }
         if (data == null || !active()) return null;
-        final bytes = await _work(
+        final (address, report) = await _work(
           data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
           jsonEncode({
             'width': w,
@@ -127,9 +171,19 @@ Future<ui.Image?> enhancePage(
             'hardware': config.hardware,
           }),
           x * y * 4,
+          trace.id,
         );
-        if (bytes == null || !active()) return null;
-        final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+        final raw = Pointer<Uint8>.fromAddress(address);
+        final ui.ImmutableBuffer buffer;
+        try {
+          trace.native(report);
+          if (address == 0 || !active()) return null;
+          buffer = await ui.ImmutableBuffer.fromUint8List(
+            raw.asTypedList(x * y * 4),
+          );
+        } finally {
+          if (address != 0) _release(raw, x * y * 4);
+        }
         try {
           final desc = ui.ImageDescriptor.raw(
             buffer,

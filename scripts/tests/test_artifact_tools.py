@@ -25,7 +25,8 @@ def elf_fixture(alignment=16384, exports=True):
     struct.pack_into("<HHHHH", data, 54, 56, 1, 64, 3, 2)
     struct.pack_into("<IIQQQQQQ", data, 64, 1, 5, 0x4000, 0x4000, 0, 16, 16, alignment)
     symbols = [b"Java_opensource_jenny_Jni_init", b"Java_opensource_jenny_Jni_invoke",
-               b"convert_zh_ffi", b"free_str_ffi", b"upscale_page_rgba_ffi", b"free_page_bytes_ffi", b"reader_accelerator_ffi"]
+               b"convert_zh_ffi", b"free_str_ffi", b"upscale_page_rgba_ffi", b"free_page_bytes_ffi", b"reader_accelerator_ffi",
+               b"upscale_page_job_ffi", b"cancel_page_job_ffi"]
     names = b"\0" + b"\0".join(symbols) + b"\0"
     data[0x400:0x400 + len(names)] = names
     struct.pack_into("<IIQQQQIIQQ", data, 0x140, 0, 11, 0, 0, 0x300, (len(symbols) + 1) * 24, 2, 0, 8, 24)

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'reader_native.dart';
 import 'page_acceleration.dart';
+import 'page_trace.dart';
 
 import '../basic/methods.dart';
 
@@ -22,7 +23,8 @@ bool get _useHardware =>
     _preferHardware &&
     _type == ImageUpscaleType.artcnn &&
     _param == 'c4f16' &&
-    _factor == 2;
+    _factor >= 2 &&
+    _factor <= 5;
 
 int _notedW = 0;
 int _notedH = 0;
@@ -67,7 +69,7 @@ const _zh = {
   'screen_width': '屏幕宽度',
   'screen_height': '屏幕高度',
   'always': '始终开启',
-  'mode_hint': '仅增强阅读画面，保留原文件。动图和超过 600 万像素预算的页面显示原图。',
+  'mode_hint': '保留原文件。动图与超出内存预算的图片显示原图。',
   'threshold': '超分临界值',
   'below': '小于 {n}%',
   'threshold_hint': '图片宽度对比屏幕短边，高度对比长边，按物理像素计算',
@@ -96,6 +98,8 @@ bool _hasUpscaleApi() {
     return [
       'upscale_page_rgba_ffi',
       'free_page_bytes_ffi',
+      'upscale_page_job_ffi',
+      'cancel_page_job_ffi',
     ].every(lib.providesSymbol);
   } catch (_) {
     return false;
@@ -317,7 +321,7 @@ Future<void> _chooseAcceleration(BuildContext context) async {
   );
   if (choice == null) return;
   if (choice) {
-    _factor = 2;
+    if (_factor < 2 || _factor > 5) _factor = 2;
     await _setType(ImageUpscaleType.artcnn);
   }
   _preferHardware = choice;
@@ -352,8 +356,8 @@ List<_Action> _actions() {
         _Action(
           Icons.memory_rounded,
           '超分硬件加速',
-          _useHardware ? '自动选择 · ArtCNN 2×' : 'CPU',
-          '点按检测 NPU、GPU 与 CPU 速度',
+          _useHardware ? '自动选择 · ArtCNN $_factor×' : 'CPU',
+          '检测加速器。快速跳页时暂停，稳定阅读时提前增强。',
           _chooseAcceleration,
         ),
       );
@@ -394,6 +398,17 @@ List<_Action> _actions() {
         '$_threads',
         _t('threads_hint'),
         _chooseThreads,
+      ),
+    );
+  }
+  if (_mode != ImageUpscaleMode.off) {
+    items.add(
+      _Action(
+        Icons.timer_outlined,
+        '逐页超分耗时',
+        PageTrace.summary,
+        '查看处理时间、加速器和预处理记录',
+        PageTrace.show,
       ),
     );
   }
