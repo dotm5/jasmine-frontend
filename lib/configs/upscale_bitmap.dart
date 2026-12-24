@@ -38,7 +38,10 @@ import 'page_trace.dart';
       x > 5 * w ||
       x > 16384 ||
       y > 16384 ||
-      x * y > (accelerated ? 18 * 1024 * 1024 : 6291456)) {
+      x * y >
+          (accelerated
+              ? (config.factor == 5 ? 36 : 24) * 1024 * 1024
+              : 6291456)) {
     return null;
   }
   if (!accelerated &&
@@ -138,9 +141,21 @@ Future<ui.Image?> enhancePage(
   PageTrace trace,
 ) {
   final w = image.width, h = image.height;
+  trace.width = w;
+  trace.height = h;
   final target = upscaleTarget(config, w, h);
   if (target == null) {
-    trace.result = "skip";
+    trace.result =
+        (config.mode == ImageUpscaleMode.screenWidth &&
+                    w * 100 >=
+                        math.min(config.screenW, config.screenH) *
+                            config.threshold) ||
+                (config.mode == ImageUpscaleMode.screenHeight &&
+                    h * 100 >=
+                        math.max(config.screenW, config.screenH) *
+                            config.threshold)
+            ? 'threshold'
+            : 'limit';
     return Future.value(null);
   }
   final (x, y) = target;

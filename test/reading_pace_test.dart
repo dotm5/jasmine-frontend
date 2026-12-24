@@ -76,7 +76,12 @@ void main() {
       }
       expect(upscaleTarget(config(4), 768, 1080), (3072, 4320));
       expect(upscaleTarget(config(4, hardware: false), 768, 1080), isNull);
-      expect(upscaleTarget(config(5), 768, 1080), isNull);
+      expect(upscaleTarget(config(5), 768, 1080), (3840, 5400));
+      for (final (w, h) in [(960, 1280), (1024, 1360), (1080, 1440)]) {
+        expect(upscaleTarget(config(4), w, h), (w * 4, h * 4));
+      }
+      expect(upscaleTarget(config(5), 1024, 1360), (5120, 6800));
+      expect(upscaleTarget(config(5), 1280, 1800), isNull);
       expect(upscaleTarget(config(4), 5000, 128), isNull);
       expect(upscaleTarget(config(4), 1280, 2000), isNull);
     },

@@ -173,7 +173,7 @@ void main() {
     skip: bridge == null,
   );
   test(
-    'reader cancels stale work while scrubbing and serves pinned 4x frames on arrival',
+    'reader preserves the original during pinch and serves pinned 4x frames',
     () async {
       final folder = Directory('.tmp').createTempSync('schedule-');
       final file = File('${folder.path}/test.png');
@@ -213,8 +213,10 @@ void main() {
       final page = PageImageProvider(761, 'first', path: file.path);
       final stream = page.resolve(ImageConfiguration.empty);
       final widths = <int>[];
+      final logicalWidths = <double>[];
       final listener = ImageStreamListener((info, _) {
         widths.add(info.image.width);
+        logicalWidths.add(info.image.width / info.scale);
         info.dispose();
       });
       stream.addListener(listener);
@@ -235,9 +237,15 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 110));
         expect(widths, [35]);
         expect(loads, 0);
+        session.pinch(true);
         session.scrub(false);
+        await Future<void>.delayed(const Duration(milliseconds: 480));
+        expect(widths, [35]);
+        expect(loads, 0);
+        session.pinch(false);
         await until(() => widths.length == 2);
         expect(widths, [35, 140]);
+        expect(logicalWidths, [35.0, 35.0]);
         await until(
           () => PageTrace.history.any(
             (x) => x.page == 2 && x.ahead && x.result == 'ok',

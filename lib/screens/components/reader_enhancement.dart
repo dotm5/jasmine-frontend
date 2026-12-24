@@ -43,7 +43,57 @@ class ReaderEnhancement with WidgetsBindingObserver {
   static ReaderEnhancement? _current;
   static ReaderEnhancement? forChapter(int id) =>
       _current?.chapter == id ? _current : null;
-  static const budget = 72 * 1024 * 1024;
+  static const budget = 96 * 1024 * 1024;
+  bool _pinching = false;
+  (int, int)? _pendingView;
+  final Map<_EnhancedFrames, ImageInfo> _originals = {};
+
+  void pinch(bool active) {
+    if (_disposed || active == _pinching) return;
+    _pinching = active;
+    PageTrace.log('event=pace mode=${active ? "pinch" : "resume"}');
+    if (active) {
+      _timer?.cancel();
+      _cancel();
+    } else {
+      final pending = _pendingView;
+      _pendingView = null;
+      if (pending != null) view(pending.$1, pending.$2);
+      _wake(40);
+    }
+  }
+
+  void _retainSource(_EnhancedFrames frame, ImageInfo image) {
+    if (_disposed ||
+        image.image.width *
+                image.image.height *
+                frame.page.config!.factor *
+                frame.page.config!.factor <
+            6291456) {
+      return;
+    }
+    _originals.remove(frame)?.dispose();
+    _originals[frame] = image.clone();
+  }
+
+  void _dropSources() {
+    for (final image in _originals.values) {
+      image.dispose();
+    }
+    _originals.clear();
+  }
+
+  // Flutter can keep several list children alive beyond the viewport. Restore
+  // their small original frames once they leave both visible and prefetch sets.
+  void _trimOffscreen() {
+    for (final frame in _originals.keys.toList()) {
+      final i = _index(frame);
+      if (i == null || pace.visible(i) || _pins.containsKey(i)) continue;
+      final image = _originals.remove(frame);
+      if (image != null) frame.restore(image);
+    }
+  }
+
   int get now => _time.elapsedMilliseconds;
   Timer? _timer;
   _EnhancedFrames? _running;
@@ -70,6 +120,7 @@ class ReaderEnhancement with WidgetsBindingObserver {
   }
 
   void _reset() {
+    _dropSources();
     _cancel();
     _flush();
     _blockedDistance = null;
@@ -98,6 +149,7 @@ class ReaderEnhancement with WidgetsBindingObserver {
 
   void dispose() {
     _disposed = true;
+    _dropSources();
     _timer?.cancel();
     _cancel();
     _flush();
@@ -120,6 +172,10 @@ class ReaderEnhancement with WidgetsBindingObserver {
   void view(int first, int last) {
     if (_disposed || first < 0 || first >= images.length) return;
     last = last.clamp(first, images.length - 1);
+    if (_pinching) {
+      _pendingView = (first, last);
+      return;
+    }
     if (first == pace.first && last == pace.last) return;
     final before = pace.first, end = pace.last;
     final wasPaused = pace.paused(now);
@@ -170,6 +226,7 @@ class ReaderEnhancement with WidgetsBindingObserver {
   }
 
   void detach(_EnhancedFrames frame) {
+    _originals.remove(frame)?.dispose();
     _waiting.remove(frame);
     _eligible.remove(frame);
     if (_running == frame) _cancel();
@@ -177,7 +234,7 @@ class ReaderEnhancement with WidgetsBindingObserver {
 
   void _wake([int delay = 0]) {
     _timer?.cancel();
-    if (!_disposed && !_background && delay >= 0) {
+    if (!_disposed && !_background && !_pinching && delay >= 0) {
       _timer = Timer(Duration(milliseconds: delay), _pump);
     }
   }
@@ -220,7 +277,14 @@ class ReaderEnhancement with WidgetsBindingObserver {
   // Only one speculative decode at a time; account for actual output sizes.
   void _pump() {
     final config = currentUpscale;
-    if (_disposed || _background || config == null || _running != null) return;
+    if (_disposed ||
+        _background ||
+        _pinching ||
+        config == null ||
+        _running != null) {
+      return;
+    }
+    _trimOffscreen();
     final time = now;
     final wait = pace.wait(time);
     if (wait != 0) {
@@ -249,7 +313,11 @@ class ReaderEnhancement with WidgetsBindingObserver {
       _wake(idle);
       return;
     }
-    final wanted = pace.ahead(time, images.length).toSet();
+    final wanted =
+        pace
+            .ahead(time, images.length)
+            .take(config.factor >= 4 ? 1 : 3)
+            .toSet();
     for (final i in _pins.keys.toList()) {
       if (!pace.visible(i) && !wanted.contains(i)) _unpin(i);
     }

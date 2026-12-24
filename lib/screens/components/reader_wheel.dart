@@ -143,9 +143,10 @@ class ReaderWheel {
       _lastStamp = null;
       return;
     }
-    final dt = _lastStamp == null
-        ? 1 / 60
-        : ((stamp - _lastStamp!).inMicroseconds / 1e6).clamp(0.0, 0.05);
+    final dt =
+        _lastStamp == null
+            ? 1 / 60
+            : ((stamp - _lastStamp!).inMicroseconds / 1e6).clamp(0.0, 0.05);
     _lastStamp = stamp;
     final k = 1 - math.exp(-dt / 0.10);
     final next = current + (_target! - current) * k;
@@ -181,11 +182,82 @@ Widget readerMouseWheel({
           event.scrollDelta == Offset.zero) {
         return;
       }
-      GestureBinding.instance.pointerSignalResolver.register(event,
-          (PointerSignalEvent event) {
+      GestureBinding.instance.pointerSignalResolver.register(event, (
+        PointerSignalEvent event,
+      ) {
         onScroll(event as PointerScrollEvent);
       });
     },
     child: child,
+  );
+}
+
+/// Keep the mouse listener inside each item, never on the zoomable list.
+/// zoomable_positioned_list removes the viewport listener when scale > 1.
+/// Changing the viewport's immediate parent disposes all mounted page images.
+class ReaderZoomItem extends StatelessWidget {
+  const ReaderZoomItem({
+    super.key,
+    required this.onScroll,
+    required this.child,
+  });
+  final void Function(PointerScrollEvent) onScroll;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => readerMouseWheel(
+    enabled: () {
+      final box = context.findRenderObject();
+      return box != null &&
+          box.attached &&
+          box.getTransformTo(null).getMaxScaleOnAxis() <= 1.0001;
+    },
+    onScroll: onScroll,
+    child: child,
+  );
+}
+
+/// Observe pinch lifetime without competing in the gesture arena. The zoom
+/// transform and the underlying image stream stay mounted on every frame.
+class ReaderPinchGuard extends StatefulWidget {
+  const ReaderPinchGuard({
+    super.key,
+    required this.child,
+    required this.onPinch,
+  });
+  final Widget child;
+  final ValueChanged<bool> onPinch;
+  @override
+  State<ReaderPinchGuard> createState() => _ReaderPinchGuardState();
+}
+
+class _ReaderPinchGuardState extends State<ReaderPinchGuard> {
+  final _pointers = <int>{};
+  void _change(PointerEvent event, bool down) {
+    if (event.kind != PointerDeviceKind.touch &&
+        event.kind != PointerDeviceKind.stylus) {
+      return;
+    }
+    final previous = _pointers.length >= 2;
+    if (down) {
+      _pointers.add(event.pointer);
+    } else {
+      _pointers.remove(event.pointer);
+    }
+    final pinching = _pointers.length >= 2;
+    if (previous != pinching) widget.onPinch(pinching);
+  }
+
+  @override
+  void dispose() {
+    if (_pointers.length >= 2) widget.onPinch(false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (e) => _change(e, true),
+    onPointerUp: (e) => _change(e, false),
+    onPointerCancel: (e) => _change(e, false),
+    child: widget.child,
   );
 }

@@ -42,6 +42,7 @@ class PageTrace {
   final int page, factor;
   final bool ahead;
   final Stopwatch clock = Stopwatch()..start();
+  int width = 0, height = 0;
   int nativeUs = 0,
       computeUs = 0,
       tiles = 0,
@@ -70,7 +71,7 @@ class PageTrace {
       if (history.length > 100) history.removeLast();
     }
     log(
-      'event=page page=$page factor=$factor mode=${ahead ? "prefetch" : "visible"} status=$state engine=$engine native_us=$nativeUs compute_us=$computeUs ready_us=$totalUs queue_us=$queueUs passes=$passes tiles=$tiles',
+      'event=page page=$page factor=$factor mode=${ahead ? "prefetch" : "visible"} status=$state engine=$engine width=$width height=$height native_us=$nativeUs compute_us=$computeUs ready_us=$totalUs queue_us=$queueUs passes=$passes tiles=$tiles',
     );
   }
 
@@ -115,7 +116,8 @@ class PageTrace {
                           ? '原生 ${ms(e.nativeUs)} ms　就绪 ${ms(e.totalUs)} ms'
                           : (const {
                                 'cancel': '已取消',
-                                'skip': '尺寸或阈值不符合',
+                                'threshold': '原图已达到显示阈值',
+                                'limit': '超出尺寸或内存限制，显示原图',
                                 'unavailable': '加速不可用或超出预算',
                                 'invalid': '参数无效',
                                 'error': '处理失败',

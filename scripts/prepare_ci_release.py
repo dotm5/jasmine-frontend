@@ -108,7 +108,9 @@ def main():
     (output / "SHA256SUMS.txt").write_text("".join(f"{sha256(output / item)}  {item}\n" for item in files), encoding="utf-8")
     (output / "release-notes.md").write_text(
         "## Jasmine Android ARM64\n\n"
-        "Android 版本码 60。两个安装包共用签名、包名和应用数据，选择其中一个覆盖安装即可。\n\n"
+        "Android 版本码 61。两个安装包共用签名、包名和应用数据，选择其中一个覆盖安装即可。\n\n"
+        "- 修正双指缩放跨过原始比例时页面重载的问题。保留当前画面，手势结束后继续处理增强图。\n"
+        "- 适配 960 × 1280、1024 × 1360 和 1080 × 1440 页面的 4× 放大，离屏后释放大图。\n"
         "- **CPU** 通用精简版，保留五种增强算法，不附带高通运行库。\n"
         "- **Snapdragon** 为骁龙 8 Gen 3（SM8650）适配 Hexagon V75，使用 ArtCNN C4F16 2× 至 5× 和 QNN FP16。"
         "启动后后台预热。加速器未通过画质与速度测试时依次尝试系统加速器、GPU 和 CPU。\n"

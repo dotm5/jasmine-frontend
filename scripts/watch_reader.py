@@ -12,7 +12,7 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
-FIELDS = 'event page factor mode status engine native_us compute_us ready_us queue_us passes tiles'.split()
+FIELDS = 'event page factor mode status engine native_us compute_us ready_us queue_us passes tiles width height'.split()
 
 
 def parse(line):

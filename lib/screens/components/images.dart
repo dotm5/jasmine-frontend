@@ -197,6 +197,15 @@ class _EnhancedFrames extends MultiFrameImageStreamCompleter {
     if (!hasListeners) page.session?.detach(this);
   }
 
+  void restore(ImageInfo image) {
+    if (!hasListeners || _busy || currentUpscale != page.config) {
+      image.dispose();
+      return;
+    }
+    _finished = false;
+    setImage(image);
+  }
+
   void _schedule() {
     if (!ready) return;
     final session = page.session;
@@ -246,6 +255,7 @@ class _EnhancedFrames extends MultiFrameImageStreamCompleter {
         return;
       }
       final ratio = enhanced.width / source.image.width;
+      page.session?._retainSource(this, source);
       PaintingBinding.instance.imageCache.evict(page, includeLive: false);
       _original = null;
       super.setImage(ImageInfo(image: enhanced, scale: source.scale * ratio));
@@ -290,6 +300,11 @@ class ReaderPageImage extends StatelessWidget {
               )
               : source;
       return Image(
+        key:
+            source is PageImageProvider
+                ? ValueKey((source.id, source.imageName))
+                : ObjectKey(source),
+        gaplessPlayback: true,
         image: provider,
         fit: fit,
         width: width,

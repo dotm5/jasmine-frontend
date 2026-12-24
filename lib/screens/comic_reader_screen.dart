@@ -459,12 +459,16 @@ abstract class _ComicReaderState extends State<_ComicReader> {
   @override
   Widget build(BuildContext context) {
     noteUpscaleView(context);
+    final viewer = ReaderPinchGuard(
+      onPinch: _enhancement.pinch,
+      child: _buildViewer(),
+    );
     switch (currentReaderControllerType) {
       // 按钮
       case ReaderControllerType.controller:
         return Stack(
           children: [
-            _buildViewer(),
+            viewer,
             if (_sliderDragging &&
                 currentReaderSliderPosition != ReaderSliderPosition.bottom)
               _sliderDraggingText(),
@@ -474,7 +478,7 @@ abstract class _ComicReaderState extends State<_ComicReader> {
       case ReaderControllerType.touchOnce:
         return Stack(
           children: [
-            _buildTouchOnceControllerAction(_buildViewer()),
+            _buildTouchOnceControllerAction(viewer),
             if (_sliderDragging &&
                 currentReaderSliderPosition != ReaderSliderPosition.bottom)
               _sliderDraggingText(),
@@ -484,7 +488,7 @@ abstract class _ComicReaderState extends State<_ComicReader> {
       case ReaderControllerType.touchDouble:
         return Stack(
           children: [
-            _buildTouchDoubleControllerAction(_buildViewer()),
+            _buildTouchDoubleControllerAction(viewer),
             if (_sliderDragging &&
                 currentReaderSliderPosition != ReaderSliderPosition.bottom)
               _sliderDraggingText(),
@@ -494,7 +498,7 @@ abstract class _ComicReaderState extends State<_ComicReader> {
       case ReaderControllerType.touchDoubleOnceNext:
         return Stack(
           children: [
-            _buildTouchDoubleOnceNextControllerAction(_buildViewer()),
+            _buildTouchDoubleOnceNextControllerAction(viewer),
             if (_sliderDragging &&
                 currentReaderSliderPosition != ReaderSliderPosition.bottom)
               _sliderDraggingText(),
@@ -504,7 +508,7 @@ abstract class _ComicReaderState extends State<_ComicReader> {
       case ReaderControllerType.threeArea:
         return Stack(
           children: [
-            _buildViewer(),
+            viewer,
             if (_sliderDragging &&
                 currentReaderSliderPosition != ReaderSliderPosition.bottom)
               _sliderDraggingText(),
@@ -2029,7 +2033,6 @@ class _ListViewReaderState extends _ComicReaderState {
           );
         }
         return zoomable.ZoomablePositionedList.builder(
-          onPointerScroll: _wheel.onScroll,
           scrollOffsetController: _scrollOffsetController,
           gestureSpeed: currentGestureSpeed(),
           dragRegionLock: currentDragRegionLock(),
@@ -2067,11 +2070,14 @@ class _ListViewReaderState extends _ComicReaderState {
             if (widget.chapter.images.length == index) {
               return _buildNextEp();
             }
-            return readerSideFrame(
-              verticalReader:
-                  widget.readerDirection == ReaderDirection.topToBottom,
-              viewport: Size(constraints.maxWidth, constraints.maxHeight),
-            ).place(_images[index]);
+            return ReaderZoomItem(
+              onScroll: _wheel.onScroll,
+              child: readerSideFrame(
+                verticalReader:
+                    widget.readerDirection == ReaderDirection.topToBottom,
+                viewport: Size(constraints.maxWidth, constraints.maxHeight),
+              ).place(_images[index]),
+            );
           },
         );
       },
