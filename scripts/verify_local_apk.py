@@ -61,7 +61,7 @@ SNAPDRAGON_LIBS = {
 }
 
 
-def verify(apk, library, snapdragon=False):
+def verify(apk, library, snapdragon=False, require_hybrid=False):
     expected = hashlib.sha256(library.read_bytes()).hexdigest()
     native_entry = "lib/arm64-v8a/librust.so"
     with zipfile.ZipFile(apk) as archive:
@@ -85,6 +85,18 @@ def verify(apk, library, snapdragon=False):
         packaged = {Path(n).name for n in native_files}
         extras = {n for n in packaged if n.startswith(("libQnn", "libtensorflowlite", "libjasmine_htp"))}
         require(extras == (SNAPDRAGON_LIBS if snapdragon else set()), "Wrong accelerator libraries for edition")
+        if require_hybrid:
+            require("libjasmine_sr.so" in packaged, "Missing Snapdragon hybrid library")
+        if "libjasmine_sr.so" in packaged:
+            require(any(b"Lopensource/jmtt2mic/PageTextures;" in archive.read(n)
+                        for n in names if n.startswith("classes") and n.endswith(".dex")),
+                    "Missing Android page texture bridge")
+            for notice in ("GPL-3.0.txt", "HYBRID-NOTICE.txt"):
+                require("assets/licenses/" + notice in names, f"Missing {notice}")
+            require(snapdragon, "Hybrid library in CPU build")
+            for component in ("ArtCNN", "CuNNy", "NIS", "SGSR"):
+                require(f"assets/licenses/{component}-LICENSE.txt" in names,
+                        f"Missing {component} notices")
         if snapdragon:
             require("assets/licenses/qnn-2.34-NOTICE.txt" in names, "Missing Qualcomm notices")
         libraries = {}
@@ -98,6 +110,13 @@ def verify(apk, library, snapdragon=False):
                 report, exports = {"machine": "Hexagon V75"}, set()
             else:
                 report, exports = inspect_elf(data)
+            if Path(name).name == "libjasmine_sr.so":
+                require({"sr_run", "sr_release", "sr_trim", "sr_cancel", "sr_warm",
+                         "sr_transfer", "sr_pipeline", "sr_unmap", "sr_preparing", "sr_warm_gpu",
+                         "jasmine_htp_cache", "jasmine_htp_supported",
+                         "Java_opensource_jmtt2mic_PageTextures_bind",
+                         "Java_opensource_jmtt2mic_PageTextures_bindGpu"} <= exports,
+                        "Missing hybrid reader exports")
             if Path(name).name == "libjasmine_htp.so":
                 require({"jasmine_htp_open", "jasmine_htp_close", "jasmine_htp_vote",
                          "jasmine_htp_run"} <= exports, "Missing HTP adapter exports")

@@ -424,6 +424,18 @@ class Methods {
         .invokeMethod("androidSetMode", {"mode": androidDisplayMode});
   }
 
+  /// Bytes above Android's low-memory threshold. Unknown means no extra room.
+  Future<int> androidReaderHeadroom() async {
+    if (!Platform.isAndroid) return 0;
+    try {
+      return await _channel.invokeMethod<int>("androidReaderHeadroom") ?? 0;
+    } on PlatformException {
+      return 0;
+    } on MissingPluginException {
+      return 0;
+    }
+  }
+
   /// 获取安卓的版本
   Future<int> androidGetVersion() async {
     if (Platform.isAndroid) {

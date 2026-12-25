@@ -22,7 +22,7 @@ FILES = [
 ]
 
 
-def main():
+def main(*, hybrid_only=False):
     LIB.mkdir(parents=True, exist_ok=True)
     CACHE.mkdir(parents=True, exist_ok=True)
     assets = OUT/"assets/licenses"
@@ -47,6 +47,8 @@ def main():
     header = OUT/"tensorflow/lite/c/common.h"
     header.parent.mkdir(parents=True, exist_ok=True)
     header.write_text("typedef struct TfLiteDelegate TfLiteDelegate;\n", encoding="ascii")
+    if hybrid_only:
+        return
     model = (ROOT/"native/jmbackend/src/artcnn2.tflite").read_bytes()
     if hashlib.sha256(model).hexdigest() != "c3cb65dbd5bcb75b18d43996343e9b354986adb09a61e7413aa89a681c45f4d1":
         raise ValueError("Unexpected model")
@@ -61,4 +63,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    standalone = sys.argv[1:] == ["--hybrid-only"]
+    main(hybrid_only=standalone)
+    if standalone or os.environ.get("JASMINE_HYBRID") == "true":
+        subprocess.run([sys.executable, ROOT/"scripts/hybrid/build.py"], check=True)

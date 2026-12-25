@@ -11,6 +11,21 @@ class ReadingPace {
   final bool scrolling;
   int first, last;
   int direction = 1;
+  int? _focus;
+  int get focus => (_focus ?? first).clamp(first, last);
+  void focusOn(int page) => _focus = page.clamp(first, last);
+
+  // Start at the viewport centre. Break ties in the direction of travel.
+  Iterable<int> get priority sync* {
+    final center = focus;
+    yield center;
+    for (int n = 1; n <= last - first; n++) {
+      final next = center + direction * n, prev = center - direction * n;
+      if (visible(next)) yield next;
+      if (visible(prev)) yield prev;
+    }
+  }
+
   int? _lastTurn;
   int _good = 0;
   int _fast = 0;
@@ -18,6 +33,7 @@ class ReadingPace {
   int _idleUntil = 680;
   int _pauseUntil = 0;
   int? _interval;
+  bool get allowDetail => !dragging && (_interval == null || _interval! >= 900);
   bool dragging = false;
   bool paused(int ms) => dragging || ms < _pauseUntil;
   int wait(int ms) => dragging ? -1 : (_delayUntil - ms).clamp(0, 1000);
@@ -28,6 +44,7 @@ class ReadingPace {
     return _good >= 2 && (_interval ?? 0) >= 520 ? 3 : 2;
   }
 
+  bool trailing(int i) => i == (direction > 0 ? first - 1 : last + 1);
   bool visible(int i) => i >= first && i <= last;
   int distance(int i) =>
       visible(i) ? 0 : (direction > 0 ? i - last : first - i);

@@ -12,18 +12,26 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
-FIELDS = 'event page factor mode status engine native_us compute_us ready_us queue_us passes tiles width height'.split()
+BASE = 'event page factor mode status engine native_us compute_us ready_us queue_us passes tiles width height'.split()
+FIELDS = BASE + ('model gpu gpu_us format hit2 hit4 cache_bytes blocks color '
+                 'publish_us since_request_us read_us worker_us copy_us upload_us shared focused '
+                 'rss_before rss_after mask disk warm_us origin device direct gpu_shared surface_us paired npu_wait_us gpu_wait_us order_us').split()
 
 
 def parse(line):
-    fields = dict(re.findall(r'\b([a-z_]+)=([\w.-]+)', line))
-    if fields.get('event') not in ('page', 'cache_hit', 'pace'):
+    fields = dict(re.findall(r'\b([a-z_][a-z_0-9]*)=([\w.-]+)', line))
+    if fields.get('event') not in ('page', 'cache_hit', 'pace', 'frame', 'warm'):
+        return None
+    if fields['event']=='warm' and not fields.get('warm_us','').isdigit():
+        return None
+    if fields['event'] == 'frame' and not all(
+            fields.get(k, '').isdigit() for k in ('page', 'publish_us', 'since_request_us')):
         return None
     if fields['event'] == 'page':
-        if not all(fields.get(k, '').isdigit() for k in FIELDS if k.endswith('_us') or k in
+        if not all(fields.get(k, '').isdigit() for k in BASE if k.endswith('_us') or k in
                    ('factor', 'page', 'tiles', 'passes')):
             return None
-        if fields.get('engine') not in ('CPU', 'HTP', 'NNAPI', 'OpenCL', 'none'):
+        if fields.get('engine') not in ('CPU', 'HTP', 'NNAPI', 'OpenCL', 'Cache', 'none'):
             return None
     return {key: fields.get(key, '') for key in FIELDS}
 
@@ -36,6 +44,8 @@ def summarize(rows):
     for key, data in sorted(samples.items()):
         p95 = sorted(data)[math.ceil(len(data)*.95)-1]
         print(f"{key[0]} {key[1]}x {key[2]} n={len(data)} median={statistics.median(data):.2f}ms P95={p95:.2f}ms")
+    print("2x reuse", sum(r.get('hit2') == '1' and r.get('status') == 'ok' for r in rows),
+          "4x reuse", sum(r.get('hit4') == '1' and r.get('status') == 'ok' for r in rows))
     print("Cache hits", sum(r['event'] == 'cache_hit' for r in rows),
           "cancelled", sum(r['status'] == 'cancel' for r in rows))
 

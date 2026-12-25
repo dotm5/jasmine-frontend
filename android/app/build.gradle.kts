@@ -59,10 +59,18 @@ android {
             jniLibs.srcDir(acceleration.resolve("jniLibs"))
             assets.srcDir(acceleration.resolve("assets"))
         }
+        if (System.getenv("JASMINE_HYBRID") == "true") {
+            val hybrid = rootProject.file("../.tmp/hybrid/package")
+            check(hybrid.resolve("jniLibs/arm64-v8a/libjasmine_sr.so").isFile)
+            sourceSets.getByName("main") {
+                jniLibs.srcDir(hybrid.resolve("jniLibs"))
+                assets.srcDir(hybrid.resolve("assets"))
+            }
+        }
         // The DSP loader needs a real directory for the V75 skeleton.
         packaging.jniLibs.useLegacyPackaging = true
         packaging.jniLibs.keepDebugSymbols += setOf(
-            "**/libQnn*.so", "**/libtensorflowlite_jni.so", "**/libjasmine_htp.so"
+            "**/libQnn*.so", "**/libtensorflowlite_jni.so", "**/libjasmine_htp.so", "**/libjasmine_sr.so"
         )
     }
 

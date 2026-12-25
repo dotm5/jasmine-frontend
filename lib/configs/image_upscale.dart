@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'reader_native.dart';
 import 'page_acceleration.dart';
 import 'page_trace.dart';
+import 'hybrid_reader.dart';
 
 import '../basic/methods.dart';
 
@@ -146,10 +147,26 @@ Future<void> initImageUpscale() async {
   _normalizeFactor();
   if (_factor != storedFactor) await _save('imageUpscaleFactor', '$_factor');
   if (_type.name != typeName) await _setType(ImageUpscaleType.anime4k);
-  if (_useHardware && _mode != ImageUpscaleMode.off) {
+  if (_useHardware && _mode != ImageUpscaleMode.off && !_hybrid) {
     unawaited(readerAcceleration(_threads, action: 3));
   }
 }
+
+bool get _hybrid =>
+    _useHardware && (_factor == 2 || _factor == 4) && HybridReader.available;
+
+void warmReader(String origin) {
+  if (_mode != ImageUpscaleMode.off && _hybrid) {
+    unawaited(HybridReader.lease.request(origin));
+  }
+}
+
+void openReaderGraphs() {
+  HybridReader.lease.enter();
+  warmReader('reader');
+}
+
+void closeReaderGraphs() => HybridReader.lease.leave();
 
 void noteUpscaleView(BuildContext context) {
   if (!supportsImageUpscale) return;
@@ -247,6 +264,11 @@ String? _typeDetail(ImageUpscaleType type) {
 String _paramLabel() {
   switch (_type) {
     case ImageUpscaleType.artcnn:
+      if (_useHardware &&
+          HybridReader.available &&
+          (_factor == 4 || _factor == 2)) {
+        return '自动 · CuNNy / ArtCNN DS';
+      }
       return _param == 'c4f32' ? 'C4F32' : 'C4F16';
     case ImageUpscaleType.anime4k:
       if (_param == 'm') return 'M';
@@ -292,6 +314,9 @@ String _factorValue() => _factor == 0 ? _t('screen_width') : '$_factor×';
 
 String? _factorDetail() {
   if (_factor == 0) return _t('screen_scale_hint');
+  if (_factor == 4 && _useHardware) {
+    return '按原图宽高各放大 4 倍。单页上限 160 MiB，按阅读节奏和可用内存预取最多三页。';
+  }
   if (_factor != 3 && _factor != 5) return null;
   switch (_type) {
     case ImageUpscaleType.artcnn:
@@ -356,7 +381,11 @@ List<_Action> _actions() {
         _Action(
           Icons.memory_rounded,
           '超分硬件加速',
-          _useHardware ? '自动选择 · ArtCNN $_factor×' : 'CPU',
+          !_useHardware
+              ? 'CPU'
+              : HybridReader.available && (_factor == 4 || _factor == 2)
+              ? '自动 · CuNNy / ArtCNN DS $_factor×'
+              : '自动选择 · ArtCNN $_factor×',
           '检测加速器。快速跳页时暂停，稳定阅读时提前增强。',
           _chooseAcceleration,
         ),
@@ -440,9 +469,13 @@ List<Widget> imageUpscaleTiles(
           await action.run(context);
           if (before != currentUpscale) {
             upscaleRevision.value++;
-            if (currentUpscale?.hardware == true) {
+            if (currentUpscale != null && _hybrid) {
+              warmReader('settings');
+            } else if (currentUpscale?.hardware == true) {
+              unawaited(HybridReader.trim(release: true));
               unawaited(readerAcceleration(_threads, action: 3));
             } else if (before?.hardware == true) {
+              unawaited(HybridReader.trim(release: true));
               unawaited(readerAcceleration(_threads, action: 2));
             }
           }

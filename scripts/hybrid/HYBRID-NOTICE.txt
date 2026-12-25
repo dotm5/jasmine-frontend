@@ -1,0 +1,17 @@
+Jasmine Snapdragon reader, version code 63
+The replaceable libjasmine_sr.so uses the CuNNy 4x24-NVL network from
+https://github.com/funnyplanter/CuNNy/tree/906031bb00c15dd6a6bbbaa21c0eb0b724ca8437
+under GNU LGPL v3. See CuNNy-LICENSE.txt and GPL-3.0.txt.
+Jasmine changes (2026-12): converted the network to tiled TFLite, folded
+activation scales into the weights and added reconstruction and caching.
+The original model, conversion code and build instructions are provided
+in licenses.zip, alongside the APK. Modification and reverse engineering
+for debugging such modifications are permitted. The library can be rebuilt
+and substituted independently of the application or private backend.
+See scripts/hybrid/README.md in that archive for instructions.
+
+Also included are a converted ArtCNN C4F16_DS graph, and fixed-scale
+Vulkan compute adaptations of NIS and SGSR with tiled output, R8 cache
+and Android external memory support. See ArtCNN-LICENSE.txt, NIS-LICENSE.txt
+and SGSR-LICENSE.txt. The source revisions are listed in scripts/hybrid.
+https://github.com/dotm5/jasmine-frontend/tree/master/scripts/hybrid

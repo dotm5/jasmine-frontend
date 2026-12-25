@@ -60,6 +60,14 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.3.11579264" "platforms;android-35" "build-tools;35.0.0"
           mkdir -p .tmp
           echo "1.8.2-local" > lib/assets/version.txt
+      - name: Build verified V75, hybrid models and Vulkan kernels
+        env:
+          JASMINE_HYBRID: 'true'
+        run: |
+          python -m venv .tmp/converter
+          .tmp/converter/bin/python -m pip install --only-binary=:all: -r scripts/hybrid/requirements.txt
+          .tmp/converter/bin/python scripts/hybrid/prepare.py
+          python scripts/build_snapdragon.py
       - name: Test and build pinned backend
         run: |
           if ! python native/scripts/ci_android.py --output "$PWD/.tmp/backend-bundle" > .tmp/backend-ci.log 2>&1; then
@@ -82,8 +90,6 @@ jobs:
             echo "::error::Snapdragon reader integration failed."
             exit 1
           fi
-      - name: Prepare verified Snapdragon V75 runtime
-        run: python scripts/build_snapdragon.py
       - name: Build and verify CPU and Snapdragon APKs
         env:
           ANDROID_SIGNING_KEY_BASE64: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 }}
@@ -100,6 +106,7 @@ jobs:
           for edition in cpu snapdragon; do
             export JASMINE_SNAPDRAGON=false
             if [[ "$edition" == snapdragon ]]; then export JASMINE_SNAPDRAGON=true; fi
+            export JASMINE_HYBRID="$JASMINE_SNAPDRAGON"
             flutter build apk --release --no-pub --no-tree-shake-icons --target-platform android-arm64 \
               --dart-define=JASMINE_SNAPDRAGON="$JASMINE_SNAPDRAGON"
             python scripts/prepare_ci_release.py --bundle .tmp/backend-bundle \
@@ -118,6 +125,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   publish:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/master' || !contains(github.event.head_commit.message, '[artifact-only]')
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10

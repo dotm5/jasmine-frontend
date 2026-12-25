@@ -1,0 +1,7 @@
+numpy==2.5.5
+flatbuffers==26.12.11
+tflite==2.18.0
+onnx==1.24.0
+ml_dtypes==0.7.0
+protobuf==7.37.1
+typing_extensions==4.15.0

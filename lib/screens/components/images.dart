@@ -1,6 +1,7 @@
 import 'package:jasmine/screens/components/expressive_page_transitions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:jasmine/basic/commons.dart';
@@ -17,6 +18,7 @@ import '../../configs/image_upscale.dart';
 import '../../configs/upscale_bitmap.dart';
 import '../../configs/page_trace.dart';
 import '../../configs/reading_pace.dart';
+import '../../configs/hybrid_reader.dart';
 
 part 'reader_enhancement.dart';
 
@@ -51,9 +53,11 @@ class JM3x4ImageProvider extends ImageProvider<JM3x4ImageProvider> {
   }
 
   @override
-  bool operator ==(dynamic other) {
-    if (other.runtimeType != runtimeType) return false;
-    final JM3x4ImageProvider typedOther = other;
+  bool operator ==(Object other) {
+    if (other is! JM3x4ImageProvider || other.runtimeType != runtimeType) {
+      return false;
+    }
+    final typedOther = other;
     return comicId == typedOther.comicId && scale == typedOther.scale;
   }
 
@@ -114,9 +118,11 @@ class PageImageProvider extends ImageProvider<PageImageProvider> {
   }
 
   @override
-  bool operator ==(dynamic other) {
-    if (other.runtimeType != runtimeType) return false;
-    final PageImageProvider typedOther = other;
+  bool operator ==(Object other) {
+    if (other is! PageImageProvider || other.runtimeType != runtimeType) {
+      return false;
+    }
+    final typedOther = other;
     return id == typedOther.id &&
         imageName == typedOther.imageName &&
         config == typedOther.config &&
@@ -247,21 +253,45 @@ class _EnhancedFrames extends MultiFrameImageStreamCompleter {
         enhanced?.dispose();
         return;
       }
-      _finished = true;
-      if (enhanced == null) {
+      // A pressure delay keeps the original live and can be retried later.
+      _finished = trace.result != 'pressure' || page.session == null;
+      final texture = trace.texture;
+      if (enhanced == null && texture == null) {
         if (trace.result != 'pending' && trace.result != 'ok') {
           result = trace.result;
         }
         return;
       }
-      final ratio = enhanced.width / source.image.width;
       page.session?._retainSource(this, source);
       PaintingBinding.instance.imageCache.evict(page, includeLive: false);
-      _original = null;
-      super.setImage(ImageInfo(image: enhanced, scale: source.scale * ratio));
+      if (texture != null) {
+        final session = page.session;
+        if (session == null) {
+          result = 'cancel';
+          return;
+        }
+        session._present(this, texture);
+        trace.texture = null;
+      } else {
+        final ratio = enhanced!.width / source.image.width;
+        _original = null;
+        super.setImage(ImageInfo(image: enhanced, scale: source.scale * ratio));
+      }
       result = 'ok';
+      final start = trace.clock.elapsedMicroseconds;
+      final presented = Stopwatch()..start();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (record() && hasListeners) {
+          PageTrace.log(
+            'event=frame page=${trace.page} mode=${trace.ahead ? "prefetch" : "visible"} publish_us=${presented.elapsedMicroseconds} since_request_us=${start + trace.backlogUs + presented.elapsedMicroseconds}',
+          );
+        }
+      });
     } finally {
       _busy = false;
+      final orphan = trace.texture;
+      trace.texture = null;
+      if (orphan != null) unawaited(orphan.close());
       trace.finish(result, record: record());
     }
   }
@@ -299,7 +329,7 @@ class ReaderPageImage extends StatelessWidget {
                 scale: source.scale,
               )
               : source;
-      return Image(
+      final original = Image(
         key:
             source is PageImageProvider
                 ? ValueKey((source.id, source.imageName))
@@ -311,6 +341,49 @@ class ReaderPageImage extends StatelessWidget {
         height: height,
         loadingBuilder: loadingBuilder,
         errorBuilder: errorBuilder,
+      );
+      if (provider is! PageImageProvider ||
+          provider.config?.factor != 4 ||
+          provider.config?.hardware != true ||
+          !HybridReader.available) {
+        return original;
+      }
+      final session = provider.session;
+      final index = session?.indices[provider.imageName];
+      if (session == null || index == null) return original;
+      return ValueListenableBuilder<PageTexture?>(
+        valueListenable: session._slot(index),
+        child: original,
+        builder:
+            (_, texture, child) => Stack(
+              alignment: Alignment.center,
+              fit: StackFit.passthrough,
+              children: [
+                // Keep the original's stream, layout and gestures live, but
+                // skip its paint behind an opaque, verified hardware buffer.
+                Opacity(
+                  opacity: texture?.gpuShared == true ? 0 : 1,
+                  child: child!,
+                ),
+                if (texture != null)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: FittedBox(
+                        fit: fit,
+                        clipBehavior: Clip.hardEdge,
+                        child: SizedBox(
+                          width: texture.width / 4,
+                          height: texture.height / 4,
+                          child: Texture(
+                            textureId: texture.id,
+                            filterQuality: FilterQuality.low,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
       );
     },
   );
@@ -595,7 +668,7 @@ Widget buildSvg(
   var widget = Container(
     width: width,
     height: height,
-    padding: margin != null ? EdgeInsets.all(10) : null,
+    padding: margin != null ? const EdgeInsets.all(10) : null,
     child: Center(
       child: SvgPicture.asset(
         source,
@@ -612,7 +685,7 @@ Widget buildMock(double? width, double? height) {
   var widget = Container(
     width: width,
     height: height,
-    padding: EdgeInsets.all(10),
+    padding: const EdgeInsets.all(10),
     child: Center(
       child: SvgPicture.asset(
         'lib/assets/unknown.svg',

@@ -1,4 +1,5 @@
 import '../configs/content_convert.dart';
+import '../configs/image_upscale.dart' show warmReader;
 import 'package:flutter/material.dart';
 import '../basic/commons.dart';
 import '../basic/methods.dart';
@@ -39,6 +40,12 @@ class _ComicInfoScreenState extends State<ComicInfoScreen> with RouteAware {
   late Future<ViewLog?> _viewFuture = methods.findViewLog(widget.comicId);
 
   @override
+  void initState() {
+    super.initState();
+    warmReader('detail');
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     routeObserver.subscribe(this, ModalRoute.of(context)!);
@@ -47,6 +54,7 @@ class _ComicInfoScreenState extends State<ComicInfoScreen> with RouteAware {
   @override
   void didPopNext() {
     if (mounted) {
+      warmReader('detail');
       setState(() => _viewFuture = methods.findViewLog(widget.comicId));
     }
   }

@@ -263,6 +263,16 @@ void main() {
         expect(nextWidths, [140]);
         expect(loads, 1);
         expect(PageTrace.history.where((x) => x.page == 2), hasLength(1));
+        session.didHaveMemoryPressure();
+        // A visible prefetched page stays enhanced when its extra pin drops.
+        expect(nextWidths, [140]);
+        expect(widths.last, 35);
+        session.didChangeAppLifecycleState(AppLifecycleState.paused);
+        expect(nextWidths, [140, 35]);
+        session.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await until(() => nextWidths.length == 3);
+        expect(nextWidths, [140, 35, 140]);
+        expect(loads, 1);
         nextStream.removeListener(consume);
         await next.evict();
       } finally {

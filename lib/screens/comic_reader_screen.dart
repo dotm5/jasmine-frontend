@@ -5,7 +5,6 @@ import 'dart:math';
 import 'package:another_xlider/another_xlider.dart';
 import 'package:event/event.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:jasmine/basic/commons.dart';
 import 'package:jasmine/basic/log.dart';
@@ -78,7 +77,15 @@ class _ComicReaderScreenState extends State<ComicReaderScreen> {
   }
 
   @override
+  void dispose() {
+    closeReaderGraphs();
+    super.dispose();
+  }
+
+  @override
   void initState() {
+    super.initState();
+    openReaderGraphs();
     if (currentIgnoreVewLog()) {
       late Future<AlbumResponse> _albumFuture = methods.album(widget.comic.id);
       _albumFuture.then((value) {
@@ -92,7 +99,6 @@ class _ComicReaderScreenState extends State<ComicReaderScreen> {
       methods.updateViewLog(widget.comic.id, widget.chapterId, widget.initRank);
     }
     _load();
-    super.initState();
   }
 
   @override
@@ -1452,7 +1458,11 @@ class _ComicReaderWebToonState extends _ComicReaderState {
             .toList();
     if (visible.isEmpty) return null;
     visible.sort((a, b) => a.index.compareTo(b.index));
-    _enhancement.view(visible.first.index, visible.last.index);
+    final center = visible.firstWhere(
+      (p) => p.itemLeadingEdge <= .5 && p.itemTrailingEdge > .5,
+      orElse: () => visible[visible.length ~/ 2],
+    );
+    _enhancement.view(visible.first.index, visible.last.index, focus: center.index);
     return visible.first.index;
   }
 
@@ -1945,7 +1955,11 @@ class _ListViewReaderState extends _ComicReaderState {
             .toList();
     if (visible.isEmpty) return null;
     visible.sort((a, b) => a.index.compareTo(b.index));
-    _enhancement.view(visible.first.index, visible.last.index);
+    final center = visible.firstWhere(
+      (p) => p.itemLeadingEdge <= .5 && p.itemTrailingEdge > .5,
+      orElse: () => visible[visible.length ~/ 2],
+    );
+    _enhancement.view(visible.first.index, visible.last.index, focus: center.index);
     return visible.first.index;
   }
 
@@ -2156,7 +2170,7 @@ class _TwoPageGalleryReaderState extends _ComicReaderState {
       reverse: widget.readerDirection == ReaderDirection.rightToLeft,
       onPageChanged: _onGalleryPageChange,
       scaleStateChangedCallback: (state) => _wheelScale = state,
-      backgroundDecoration: BoxDecoration(color: Colors.black),
+      backgroundDecoration: const BoxDecoration(color: Colors.black),
     );
   }
 
@@ -2408,8 +2422,9 @@ class _TwoPageGalleryReaderState extends _ComicReaderState {
 
   Widget _buildNextEpController() {
     if (super._fullscreenController() ||
-        _current < widget.chapter.images.length - 2)
+        _current < widget.chapter.images.length - 2) {
       return Container();
+    }
     return Align(
       alignment: Alignment.bottomRight,
       child: Material(

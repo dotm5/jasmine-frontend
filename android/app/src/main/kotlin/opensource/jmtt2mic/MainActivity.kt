@@ -1,5 +1,6 @@
 package opensource.jmtt2mic
 
+import android.app.ActivityManager
 import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
@@ -32,8 +33,17 @@ class MainActivity : FlutterActivity() {
         Executors.newCachedThreadPool { runnable -> Thread(runnable).also { it.isDaemon = true } }
     private var nativeInitError: String? = null
 
+    private var pageTextures: PageTextures? = null
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        pageTextures?.dispose()
+        pageTextures = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        if (Build.VERSION.SDK_INT >= 33) pageTextures = PageTextures(flutterEngine)
         // Surface native/storage failures through Flutter instead of terminating
         // the activity or misreporting them as a network configuration problem.
         try {
@@ -69,6 +79,13 @@ class MainActivity : FlutterActivity() {
                     setMode(call.argument("mode")!!)
                 }
                 "androidGetVersion" -> Build.VERSION.SDK_INT
+                "androidReaderHeadroom" -> {
+                    val manager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+                    val info = ActivityManager.MemoryInfo()
+                    manager.getMemoryInfo(info)
+                    if (manager.isLowRamDevice || info.lowMemory) 0L
+                    else (info.availMem - info.threshold).coerceAtLeast(0L)
+                }
                 "androidStorageRoot" -> storageRoot()
                 "androidDefaultExportsDir" -> androidDefaultExportsDir().absolutePath
                 "androidMkdirs" -> androidMkdirs(

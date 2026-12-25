@@ -105,6 +105,8 @@ class ArtifactToolsTest(unittest.TestCase):
                 return apk
 
             self.assertEqual(verify_local_apk.verify(package(), library)["abi"], "arm64-v8a")
+            with self.assertRaisesRegex(ValueError, "Missing Snapdragon hybrid library"):
+                verify_local_apk.verify(package(), library, require_hybrid=True)
             with self.assertRaisesRegex(ValueError, "Wrong accelerator libraries"):
                 verify_local_apk.verify(package(), library, snapdragon=True)
             with self.assertRaisesRegex(ValueError, "Unexpected packaged ABI"):
